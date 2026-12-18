@@ -1,0 +1,18 @@
+{
+  "name": "geo-sandbox",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "交互式地理模拟沙盘：单文件离线网页",
+  "scripts": {
+    "build": "node build.mjs",
+    "smoke": "for f in scripts/smoke-*.mjs; do node \"$f\" || exit 1; done",
+    "test": "for f in scripts/smoke-*.mjs; do node \"$f\" || exit 1; done && node build.mjs"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0"
+  }
+}

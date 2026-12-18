@@ -1,0 +1,1131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>交互式地理模拟沙盘</title>
+<!-- 页面说明与分享预览：只写文字，不带任何地址（不触发网络请求，也不引入外部资源） -->
+<meta name="description" content="在浏览器里生成地貌，看等高线、剖面、坡度与高程分层设色，可模拟降雨、侵蚀、滑坡、泥石流与城市热岛。单文件网页，离线可用。">
+<meta name="theme-color" content="#1f2a37">
+<meta property="og:type" content="website">
+<meta property="og:title" content="交互式地理模拟沙盘">
+<meta property="og:description" content="在浏览器里生成地貌，看等高线、剖面、坡度与高程分层设色，可模拟降雨、侵蚀、滑坡、泥石流与城市热岛。">
+<meta property="og:locale" content="zh_CN">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="交互式地理模拟沙盘">
+<meta name="twitter:description" content="在浏览器里生成地貌，看等高线、剖面、坡度与高程分层设色，可模拟降雨、侵蚀、滑坡、泥石流与城市热岛。">
+<!-- 图标：data URI 内联（内容全部百分号转义），浏览器不再去请求站点根目录下的图标文件 -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%226%22%20fill%3D%22%231f2a37%22%2F%3E%3Cpath%20d%3D%22M4%2026L13%2010L18%2019L22%2014L28%2026Z%22%20fill%3D%22%234fb8b0%22%2F%3E%3Cpath%20d%3D%22M13%2010L16%2015L14%2016L12%2014Z%22%20fill%3D%22%23e8edf3%22%2F%3E%3C%2Fsvg%3E">
+<!-- 依赖：three.js r170（MIT 许可，Copyright 2010-2024 three.js authors），构建期由 esbuild 打包内联。 -->
+<style>
+/* 颜色一律走 CSS 变量：:root 是浅色，[data-theme="dark"] 是深色。数据色（高程分层设色、坡度着色、字段配色）不在这里。
+   三种语义各走各的颜色：选中 = 墨色实底（--sel-*），主操作 = 强调色实底（--btn-primary-*），运行中 = 绿色实底（--run-*）。
+   字体：只用页面里已经内联的这一组系统字体（--font-ui），不引入任何外部字体；层级靠字重（--w-*）与字距（--track-*）来分。
+   外壳的底与边框：暖纸色面板（--panel-bg）+ 暖灰边框（--line）；3D / 2D 画布读的那几个变量（--surface / --text / --muted / --viewport / --grid）不动。 */
+:root {
+  color-scheme: light;
+  --font-scale: 1;
+  --font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --w-title: 700;
+  --w-action: 700;
+  --w-key: 700;
+  --w-label: 500;
+  --w-note: 400;
+  --track-title: 0.04em;
+  --track-key: 0.02em;
+  --bg: #f0ece4;
+  --panel-bg: #faf7f1;
+  --title-ink: #0d2b2e;
+  --surface: #ffffff;
+  --text: #1f2933;
+  --muted: #5f6b7a;
+  --line: #8f8779;
+  --grid: rgba(0, 0, 0, 0.08);
+  --accent: #0f6f76;
+  --accent-ink: #ffffff;
+  --good: #2f855a;
+  --warn: #b7791f;
+  --bad: #c53030;
+  --viewport: #dfe9f3;
+  --viewport-2: #f6f8fa;
+  --top: #1f2a37;
+  --top-ink: #e8edf3;
+  --top-btn: #2a3644;
+  --top-line: #6b7c92;
+  --top-hover: #5b6b7e;
+  --top-on: #123f44;
+  --top-on-line: #7fd6cf;
+  --fps: #8fdcd5;
+  --sub-bg: #f6f3ec;
+  --legend-bg: rgba(255, 255, 255, 0.88);
+  --legend-bar-line: rgba(0, 0, 0, 0.55);
+  --pat-ink: rgba(0, 0, 0, 0.62);
+  --notice-bg: #fff4d6;
+  --notice-line: #e6c36a;
+  --notice-ink: #6b4e00;
+  --ctl-bg: #f7f9fb;
+  --ctl-bg-hover: #eef2f7;
+  --input-bg: #ffffff;
+  --hint-ink: #c9d4e0;
+  --profile-line: #2b5d3a;
+  --profile-fill: rgba(96, 150, 104, 0.32);
+  --radius: 6px;
+  --btn-bg: #ffffff;
+  --btn-line: #6b7785;
+  --btn-ink: #1f2933;
+  --btn-hover-bg: #eef2f7;
+  --btn-hover-line: #9aa7b5;
+  --btn-active-bg: #e2e8f0;
+  --sel-bg: #1f2933;
+  --sel-line: #1f2933;
+  --sel-ink: #ffffff;
+  --run-bg: #2f855a;
+  --run-line: #2f855a;
+  --run-ink: #ffffff;
+  --btn-on-bg: var(--sel-bg);
+  --btn-on-line: var(--sel-line);
+  --btn-on-ink: var(--sel-ink);
+  --btn-focus: #0f6f76;
+  --btn-primary-bg: #0f6f76;
+  --btn-primary-hover: #0a555b;
+  --btn-primary-ink: #ffffff;
+  --line-strong: #6f6759;
+  --key-bg: #e3efec;
+  --key-line: #4f7d78;
+  --key-ink: #0d2b2e;
+  --top-btn-hover: #34414f;
+  --top-muted: #9aa7b5;
+  --top-sel-bg: #e8edf3;
+  --top-sel-line: #e8edf3;
+  --top-sel-ink: #10151c;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e141a;
+  --panel-bg: #172026;
+  --title-ink: #e8f2f1;
+  --surface: #18202a;
+  --text: #e6edf3;
+  --muted: #9aa7b5;
+  --line: #64717e;
+  --grid: rgba(255, 255, 255, 0.1);
+  --accent: #4fb8b0;
+  --accent-ink: #06211f;
+  --good: #48bb78;
+  --warn: #ecc94b;
+  --bad: #f56565;
+  --viewport: #0f1822;
+  --viewport-2: #0a0f15;
+  --top: #0d131a;
+  --top-ink: #e8edf3;
+  --top-btn: #1b2530;
+  --top-line: #566779;
+  --top-hover: #46586c;
+  --top-on: #173f42;
+  --top-on-line: #7fd6cf;
+  --fps: #8fdcd5;
+  --sub-bg: #131a21;
+  --legend-bg: rgba(24, 32, 42, 0.88);
+  --legend-bar-line: rgba(255, 255, 255, 0.55);
+  --pat-ink: rgba(255, 255, 255, 0.68);
+  --notice-bg: #3a3112;
+  --notice-line: #6b5a1e;
+  --notice-ink: #f2e2a8;
+  --ctl-bg: #1f2933;
+  --ctl-bg-hover: #263241;
+  --input-bg: #10151c;
+  --hint-ink: #9aa7b5;
+  --profile-line: #6fbf7f;
+  --profile-fill: rgba(111, 191, 127, 0.28);
+  --btn-bg: #1f2933;
+  --btn-line: #6b7d90;
+  --btn-ink: #e6edf3;
+  --btn-hover-bg: #263241;
+  --btn-hover-line: #55657a;
+  --btn-active-bg: #2b3848;
+  --sel-bg: #e6edf3;
+  --sel-line: #e6edf3;
+  --sel-ink: #10151c;
+  --run-bg: #48bb78;
+  --run-line: #48bb78;
+  --run-ink: #0b1a12;
+  --btn-on-bg: var(--sel-bg);
+  --btn-on-line: var(--sel-line);
+  --btn-on-ink: var(--sel-ink);
+  --btn-focus: #4fb8b0;
+  --btn-primary-bg: #4fb8b0;
+  --btn-primary-hover: #6cc6be;
+  --btn-primary-ink: #06211f;
+  --line-strong: #7d8b99;
+  --key-bg: #12292a;
+  --key-line: #5fb3aa;
+  --key-ink: #e6f2f0;
+  --top-btn-hover: #243040;
+  --top-muted: #8b98a8;
+  --top-sel-bg: #e8edf3;
+  --top-sel-line: #e8edf3;
+  --top-sel-ink: #0d131a;
+}
+/* 投影模式：大字号 + 高对比（设置页「投影模式」打开时由脚本写上 data-projection="1"）；
+   字号由 --font-scale 放大，这里只换配色：黑底白字，选中用白底黑字，主操作用黄色，运行中用绿色。 */
+[data-projection="1"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --surface: #000000;
+  --text: #ffffff;
+  --muted: #e6e6e6;
+  --line: #ffffff;
+  --grid: rgba(255, 255, 255, 0.28);
+  --accent: #ffd400;
+  --accent-ink: #000000;
+  --good: #3ddc84;
+  --warn: #ffd400;
+  --bad: #ff6b6b;
+  --viewport: #000000;
+  --viewport-2: #1a1a1a;
+  --top: #000000;
+  --top-ink: #ffffff;
+  --top-btn: #000000;
+  --top-line: #ffffff;
+  --top-hover: #2b2b2b;
+  --top-on: #2b2b2b;
+  --top-on-line: #ffd400;
+  --top-muted: #d0d0d0;
+  --top-sel-bg: #ffffff;
+  --top-sel-line: #ffffff;
+  --top-sel-ink: #000000;
+  --pat-ink: #ffffff;
+  --fps: #ffd400;
+  --sub-bg: #000000;
+  --legend-bg: rgba(0, 0, 0, 0.92);
+  --legend-bar-line: rgba(255, 255, 255, 0.7);
+  --notice-bg: #000000;
+  --notice-line: #ffd400;
+  --notice-ink: #ffd400;
+  --ctl-bg: #000000;
+  --ctl-bg-hover: #2b2b2b;
+  --input-bg: #000000;
+  --hint-ink: #ffffff;
+  --profile-line: #3ddc84;
+  --profile-fill: rgba(61, 220, 132, 0.3);
+  --btn-bg: #000000;
+  --btn-line: #ffffff;
+  --btn-ink: #ffffff;
+  --btn-hover-bg: #2b2b2b;
+  --btn-hover-line: #ffffff;
+  --btn-active-bg: #444444;
+  --sel-bg: #ffffff;
+  --sel-line: #ffffff;
+  --sel-ink: #000000;
+  --run-bg: #3ddc84;
+  --run-line: #3ddc84;
+  --run-ink: #000000;
+  --btn-on-bg: var(--sel-bg);
+  --btn-on-line: var(--sel-line);
+  --btn-on-ink: var(--sel-ink);
+  --btn-focus: #ffd400;
+  --btn-primary-bg: #ffd400;
+  --btn-primary-hover: #ffe566;
+  --btn-primary-ink: #000000;
+  --line-strong: #ffffff;
+  --key-bg: #2b2b2b;
+  --key-line: #ffffff;
+  --key-ink: #ffffff;
+  --panel-bg: #000000;
+  --title-ink: #ffffff;
+  --top-btn-hover: #2b2b2b;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+/* 根字号按字体大小档位缩放（--font-scale 由设置页写入），其余字号用 rem 跟着变 */
+html { font-size: calc(13px * var(--font-scale)); }
+body {
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  color: var(--text);
+  background: var(--bg);
+  overflow: hidden;
+}
+[hidden] { display: none !important; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+
+/* 控件外观基座：所有可点击项共用这一套（边框、底色、悬停、按下、选中、键盘焦点），不再用蓝色文字当可点击标识。
+   各处只换变量：顶栏与提示条覆盖成深色一套（见 #topbar, #hint），面板与设置页用 :root 的一套。
+   既有类名（.tab / .plain / .terrain-btn / .subtab / .chip / .scheme-btn / .ctl-button button / .set-confirm / .set-opt）
+   一并并入基座，新控件直接用 .btn。 */
+.btn,
+.tab,
+.plain,
+.terrain-btn,
+.subtab,
+.chip,
+.scheme-btn,
+.ctl-button button,
+.set-confirm,
+.set-opt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--btn-line);
+  border-radius: var(--radius);
+  background: var(--btn-bg);
+  color: var(--btn-ink);
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+  /* 文字永不被裁切或叠字：按钮不换行，也不被压到比自己的文字还窄（放不下时整颗按钮换行或滑到），两侧留出最小内边距 */
+  min-width: max-content;
+  cursor: pointer;
+}
+.btn:hover,
+.tab:hover,
+.plain:hover,
+.terrain-btn:hover,
+.subtab:hover,
+.chip:hover,
+.scheme-btn:hover,
+.ctl-button button:hover,
+.set-confirm:hover,
+.set-opt:hover {
+  background: var(--btn-hover-bg);
+  border-color: var(--btn-hover-line);
+}
+.btn:active,
+.tab:active,
+.plain:active,
+.terrain-btn:active,
+.subtab:active,
+.chip:active,
+.scheme-btn:active,
+.ctl-button button:active,
+.set-confirm:active,
+.set-opt:active {
+  background: var(--btn-active-bg);
+}
+.btn:focus-visible,
+.tab:focus-visible,
+.plain:focus-visible,
+.terrain-btn:focus-visible,
+.subtab:focus-visible,
+.chip:focus-visible,
+.scheme-btn:focus-visible,
+.ctl-button button:focus-visible,
+.set-confirm:focus-visible,
+.set-opt:focus-visible {
+  outline: 2px solid var(--btn-focus);
+  outline-offset: 1px;
+}
+/* 选中态：实心底色 + 反白文字 + 加粗，与未选中态（描边 + 底色）一眼可分 */
+.btn.on,
+.btn[aria-pressed="true"],
+.btn[aria-selected="true"],
+.btn[aria-checked="true"],
+.tab.on,
+.plain[aria-pressed="true"],
+.plain[aria-expanded="true"],
+.terrain-btn.on,
+.subtab.on,
+.chip.on,
+.set-opt.on {
+  background: var(--btn-on-bg);
+  border-color: var(--btn-on-line);
+  color: var(--btn-on-ink);
+  font-weight: 600;
+}
+.btn[disabled] { opacity: 0.55; cursor: not-allowed; }
+/* 「随机再造」的二次确认：上膛的按钮换成警示色描边与文字（不是选中、不是运行中、也不是主操作） */
+.btn.is-armed,
+.plain.is-armed,
+.terrain-btn.is-armed {
+  background: transparent;
+  border-color: var(--warn);
+  color: var(--warn);
+  font-weight: 700;
+}
+
+/* 层级体系（四档，字重、颜色、字距各自固定）：分组标题 > 主操作 > 关键读数 > 次要说明 */
+.lvl-title,
+.panel-section,
+.set-title,
+.panel-subtitle { color: var(--title-ink); font-weight: var(--w-title); letter-spacing: var(--track-title); }
+.lvl-key,
+.ctl-value {
+  padding: 0 6px;
+  border: 1px solid var(--key-line);
+  border-radius: 4px;
+  background: var(--key-bg);
+  color: var(--key-ink);
+  font-weight: var(--w-key);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--track-key);
+}
+.lvl-note,
+.ctl-text,
+.set-note { color: var(--muted); font-weight: var(--w-note); font-size: 0.92rem; }
+
+#app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "top top" "sub sub" "stage panel" "hint hint";
+  height: 100vh;
+}
+
+/* 顶栏：标题固定在左，帧率与设置固定在右；中间一段（四个主标签 + 七个地貌按钮 + 随机再造 / 地形塑造）始终排在同一行，
+   放不下时只在这一段内部横向滑动（鼠标拖动或滚轮横滑），左右两端不跟着动，顶栏永远只有一行。
+   内边距与间距按「十三项在 1366 与 1280 宽下全部可见」收紧；再窄时这一段内部滑动，边缘渐隐提示还有内容。 */
+#topbar {
+  grid-area: top;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--top);
+  color: var(--top-ink);
+}
+#topbar, #hint {
+  --btn-bg: var(--top-btn);
+  --btn-line: var(--top-line);
+  --btn-ink: var(--top-ink);
+  --btn-hover-bg: var(--top-btn-hover);
+  --btn-hover-line: var(--top-hover);
+  --btn-active-bg: var(--top-on);
+  --btn-on-bg: var(--top-sel-bg);
+  --btn-on-line: var(--top-sel-line);
+  --btn-on-ink: var(--top-sel-ink);
+  --btn-focus: var(--top-on-line);
+}
+#topbar h1 { flex: 0 0 auto; font-size: 1.23rem; font-weight: 600; margin: 0 4px 0 0; white-space: nowrap; letter-spacing: 0.06em; }
+#top-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  cursor: grab;
+  user-select: none;
+}
+#top-scroll.dragging { cursor: grabbing; }
+#top-scroll > * { flex: 0 0 auto; }
+/* 边缘渐隐：这一段右边（或左边）还有内容时，对应一侧渐隐，提示「这边还有」 */
+#top-scroll.more-right {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+}
+#top-scroll.more-left {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent);
+}
+#top-scroll.more-left.more-right {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent);
+}
+#top-right { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; }
+#main-tabs { display: flex; gap: 3px; padding-right: 8px; border-right: 1px solid var(--top-line); }
+/* 顶栏的视觉分级：主标签是第一级导航——大一号、加粗、选中时实底反白；
+   地貌按钮是第二级入口——小一号、弱化、只按文字排，选中时描一圈边加粗，不抢主标签的权重。 */
+.tab { padding: 6px 12px; font-size: 1.08rem; font-weight: 600; }
+/* 分区加载：模块还没登记完的分组，标签页上显示「加载中」 */
+.tab.loading { opacity: 0.72; cursor: progress; }
+.plain { padding: 5px 8px; font-size: 0.92rem; }
+#fps { min-width: 52px; text-align: right; color: var(--fps); font-variant-numeric: tabular-nums; }
+
+/* 子 tab：紧贴主 tab 下方 */
+#sub-tabs {
+  grid-area: sub;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--sub-bg);
+}
+.subtab { padding: 3px 12px; border-radius: 999px; }
+
+/* 地形类型按钮：七个地貌按钮与四个主标签同处可横向滑动的一段，按钮本身不收缩。
+   22px 的缩略图认不出地貌，这里不再画缩略图，只留文字（顶栏里弱化成第二级入口）。 */
+#terrain-buttons { display: flex; gap: 2px; }
+.terrain-btn { padding: 4px 8px; gap: 4px; font-size: 0.92rem; }
+#topbar .terrain-btn { background: transparent; border-color: transparent; color: var(--top-muted); font-weight: 500; }
+#topbar .terrain-btn:hover { background: var(--btn-hover-bg); border-color: var(--btn-hover-line); color: var(--top-ink); }
+#topbar .terrain-btn.on {
+  background: transparent;
+  border-color: var(--btn-on-line);
+  color: var(--top-ink);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--btn-on-line);
+}
+
+/* 主视区 + 剖面 */
+#stage {
+  grid-area: stage;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 190px;
+  min-width: 0;
+  min-height: 0;
+}
+#viewport {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: linear-gradient(var(--viewport), var(--viewport-2));
+}
+#view3d, #view2d { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+/* 3D 画布可聚焦（键盘操控相机）：焦点框画在画布内侧，不撑出主视区 */
+#view3d:focus-visible, #view2d:focus-visible, #time-axis-track:focus-visible { outline: 2px solid var(--btn-focus); outline-offset: -2px; }
+#time-axis-track:focus-visible { outline-offset: 2px; }
+.ctl-slider input[type="range"]:focus-visible { outline: 2px solid var(--btn-focus); outline-offset: 2px; }
+/* 塑造模式（且有 3D）：2D 俯视图缩成右下角的浮窗叠在 3D 视图上，笔刷在俯视图上改，3D 同步跟着变 */
+#viewport.shaping #view2d {
+  left: auto;
+  top: auto;
+  right: 12px;
+  bottom: 12px;
+  width: 34%;
+  height: 58%;
+  z-index: 2;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+}
+/* 2D / 3D 切换：新显示的那一块淡入一次 */
+@keyframes view-enter { from { opacity: 0; } to { opacity: 1; } }
+#view3d.view-enter, #view2d.view-enter { animation: view-enter 320ms ease-out; }
+.stage-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  padding: 10px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.stage-canvas { display: block; flex: 0 0 auto; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
+#legend {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  padding: 6px 8px;
+  background: var(--legend-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+.legend-title { margin-bottom: 4px; color: var(--muted); }
+/* 顶上「图上文字」关掉时，图例（色带刻度与线型说明）一起收起 */
+html[data-labels="off"] #legend { display: none; }
+.legend-body { display: flex; gap: 6px; height: 132px; }
+.legend-bar { position: relative; overflow: hidden; width: 12px; height: 100%; border: 1px solid var(--legend-bar-line); border-radius: 2px; }
+/* 色觉辅助：图例色带按 6 档叠加不同纹理（斜线 / 反斜线 / 点 / 交叉 / 横线），
+   与地表着色里的纹理同档对应；纹路颜色走 --pat-ink，浅色主题用深墨、深色主题用浅墨。 */
+.legend-patterns { position: absolute; inset: 0; pointer-events: none; }
+.legend-patterns i { position: absolute; left: 0; right: 0; display: block; }
+.legend-patterns .pat-1 { background-image: repeating-linear-gradient(45deg, var(--pat-ink) 0 2px, transparent 2px 6px); }
+.legend-patterns .pat-2 { background-image: repeating-linear-gradient(-45deg, var(--pat-ink) 0 2px, transparent 2px 6px); }
+.legend-patterns .pat-3 { background-image: radial-gradient(var(--pat-ink) 1.2px, transparent 1.5px); background-size: 6px 6px; }
+.legend-patterns .pat-4 { background-image: repeating-linear-gradient(45deg, var(--pat-ink) 0 1.5px, transparent 1.5px 6px), repeating-linear-gradient(-45deg, var(--pat-ink) 0 1.5px, transparent 1.5px 6px); }
+.legend-patterns .pat-5 { background-image: repeating-linear-gradient(0deg, var(--pat-ink) 0 2px, transparent 2px 6px); }
+.legend-labels { position: relative; width: 44px; height: 100%; }
+.legend-labels span { position: absolute; left: 0; transform: translateY(50%); white-space: nowrap; line-height: 1; font-size: calc(11px * var(--font-scale)); }
+/* 线型图例：自带底色的两种纸面（针笔图版 / 石膏白模）不画高程色带，改画「墨线粗细 = 计曲线 / 首曲线」。
+   线宽、线色与不透明度由外壳按当前纸面的等高线样式写入行内样式。 */
+.legend-lines { display: flex; flex-direction: column; gap: 6px; }
+.legend-line-row { display: flex; align-items: center; gap: 8px; white-space: nowrap; line-height: 1; }
+.legend-line { display: block; flex: 0 0 auto; width: 34px; border-radius: 1px; }
+.legend-line-row span:last-child { color: var(--text); }
+/* 方位指向：浮在 3D 画布左上角（提示条下方），随相机朝向转动；不拦指针事件，拖动画布不受影响 */
+#compass {
+  position: absolute;
+  left: 10px;
+  top: 46px;
+  z-index: 2;
+  width: 96px;
+  height: 92px;
+  pointer-events: none;
+}
+#notice {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  padding: 4px 10px;
+  background: var(--notice-bg);
+  border: 1px solid var(--notice-line);
+  border-radius: var(--radius);
+  color: var(--notice-ink);
+}
+#profile { display: flex; flex-direction: column; border-top: 1px solid var(--line); background: var(--surface); min-height: 0; }
+/* 时间轴一行：暂停 / 继续按键、网页里的当前时刻（只写时分）、0–24 时的轴与游标 */
+#timebar { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border-bottom: 1px solid var(--line); }
+#timebar .btn { padding: 2px 10px; }
+#time-now { font-variant-numeric: tabular-nums; }
+#time-axis { flex: 1 1 auto; min-width: 120px; padding: 0 12px; }
+#time-axis-track { position: relative; height: 24px; cursor: ew-resize; touch-action: none; user-select: none; }
+#time-axis-track::before { content: ''; position: absolute; left: 0; right: 0; top: 4px; height: 4px; border-radius: 2px; background: var(--line); }
+#time-axis-fill { position: absolute; left: 0; top: 4px; width: 0; height: 4px; border-radius: 2px; background: var(--accent); }
+#time-axis-mark { position: absolute; left: 0; top: 0; width: 8px; height: 12px; margin-left: -4px; border-radius: 2px; background: var(--accent); }
+.time-tick { position: absolute; top: 12px; transform: translateX(-50%); padding-top: 5px; color: var(--muted); font-size: calc(10px * var(--font-scale)); line-height: 1; }
+.time-tick::before { content: ''; position: absolute; left: 50%; top: 0; width: 1px; height: 4px; background: var(--muted); }
+#profile-plot { flex: 1 1 auto; min-height: 0; }
+#profile-plot canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+/* 模块自带大画布占满主视区时（阈值实验室），剖面区整块收起，主视区占满 */
+#stage.no-profile { grid-template-rows: minmax(0, 1fr); }
+
+/* 参数面板：面板最左侧一条竖条按钮把整块收起到最右侧（竖条留在原位，图标反向）；分组默认收起，点标题展开。
+   宽度过渡 280 ms，缓入缓出；收起过程中内容淡出，过渡结束后内容从文档流里拿掉。 */
+#panel {
+  grid-area: panel;
+  display: flex;
+  flex-direction: row;
+  width: 320px;
+  border-left: 1px solid var(--line);
+  background: var(--panel-bg);
+  overflow: hidden;
+  transition: width 280ms cubic-bezier(0.45, 0, 0.55, 1);
+}
+#panel.panel-collapsed { width: 22px; }
+.panel-toggle {
+  flex: 0 0 22px;
+  width: 22px;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: transparent;
+}
+.panel-toggle:hover { background: var(--btn-hover-bg); }
+.panel-toggle:active { background: var(--btn-active-bg); }
+.panel-toggle:focus-visible { outline: 2px solid var(--btn-focus); outline-offset: -2px; }
+.panel-toggle-arrow {
+  flex: 0 0 auto;
+  width: 0;
+  height: 0;
+  border: 5px solid transparent;
+  border-left-color: var(--muted);
+  border-right-width: 0;
+}
+.panel-toggle-text { display: none; }
+#panel.panel-collapsed .panel-toggle { flex: 1 1 auto; width: 100%; border-right: 0; }
+#panel.panel-collapsed .panel-toggle-arrow { border-left-width: 0; border-right: 5px solid var(--muted); }
+.panel-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 12px 16px;
+  transition: opacity 200ms cubic-bezier(0.45, 0, 0.55, 1);
+}
+#panel.panel-collapsed .panel-content { opacity: 0; }
+/* 面板分组：点入口按键后分组滚到主操作条正下方（主操作条吸在顶部，留出它的高度） */
+.panel-group { scroll-margin-top: 56px; }
+/* 分组标题本身就是可点击的展开 / 收起按钮：不再画描边盒子，靠留白（上方 16px）与字重分层——
+   收起时 600 字重、展开时 700 字重并在左侧留一条选中色竖条；悬停 / 按下 / 键盘焦点照常有反馈。 */
+.panel-section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin: 16px 0 6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--title-ink);
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.panel-section:hover { background: var(--btn-hover-bg); }
+.panel-section:active { background: var(--btn-active-bg); }
+.panel-section:focus-visible { outline: 2px solid var(--btn-focus); outline-offset: 1px; }
+.panel-group.open > .panel-section { font-weight: 700; box-shadow: inset 3px 0 0 var(--sel-line); }
+.panel-group.open > .panel-section:hover { background: var(--btn-hover-bg); }
+.panel-group:first-child .panel-section { margin-top: 2px; }
+.panel-section-mark {
+  flex: 0 0 auto;
+  width: 0;
+  height: 0;
+  border-left: 5px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+}
+.panel-group.open .panel-section-mark { transform: rotate(90deg); }
+.panel-subtitle { margin: 12px 0 2px; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.chip { flex: 1 1 auto; padding: 4px 8px; border-radius: 999px; }
+.scheme-row { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
+.scheme-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scheme-btn { flex: 0 0 auto; padding: 3px 8px; border-radius: 4px; }
+.ctl { margin: 8px 0; }
+.ctl-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 2px; }
+.ctl-label { color: var(--text); font-weight: var(--w-label); }
+.ctl input[type="range"] { display: block; width: 100%; margin: 0; accent-color: var(--btn-on-bg); cursor: pointer; }
+.ctl-select { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ctl-select select {
+  flex: 0 0 150px;
+  padding: 3px 6px;
+  border: 1px solid var(--btn-line);
+  border-radius: 4px;
+  background: var(--input-bg);
+  cursor: pointer;
+}
+.ctl-select select:hover { border-color: var(--btn-hover-line); }
+.ctl-select select:focus-visible { outline: 2px solid var(--btn-focus); outline-offset: 1px; }
+/* 复选框：整行可点（不再画描边盒子），勾选时整行加粗并在左侧留一条选中色竖条 */
+.ctl-checkbox label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  cursor: pointer;
+}
+.ctl-checkbox label:hover { background: var(--btn-hover-bg); }
+.ctl-checkbox input { margin: 0; accent-color: var(--sel-bg); cursor: pointer; }
+.ctl-checkbox input:focus-visible { outline: 2px solid var(--btn-focus); outline-offset: 1px; }
+.ctl-checkbox.on label { font-weight: 600; box-shadow: inset 3px 0 0 var(--sel-line); }
+.ctl-input label { display: block; margin-bottom: 3px; }
+.ctl-input input {
+  display: block;
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--btn-line);
+  border-radius: 4px;
+  background: var(--input-bg);
+}
+.ctl-input input:hover { border-color: var(--btn-hover-line); }
+.ctl-input input:focus-visible { outline: 2px solid var(--btn-focus); outline-offset: 1px; }
+.ctl-button button { width: 100%; padding: 6px 10px; }
+.ctl-text { line-height: 1.6; }
+/* 出处链接：链接文字是论文名称，地址只写在 href 里；用强调色加下划线，和普通说明文字区分开 */
+.ctl-text a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.ctl-text a:hover { text-decoration-thickness: 2px; }
+.ctl-text a:focus-visible { outline: 2px solid var(--btn-focus); outline-offset: 1px; }
+.ctl-readout { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.ctl-readout .ctl-label { flex: 0 0 auto; white-space: nowrap; }
+.ctl-readout .ctl-value { text-align: right; }
+.panel-canvas { display: block; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
+
+/* 主操作条：面板最顶上的主操作，按钮用主操作档（强调色实底 + 加粗）。
+   在面板里时整条吸在内容区顶部（面板内容再长、滚到哪里都看得见）；面板整体收起时整条浮到画布右上角
+   （见 #viewport > .panel-actions），提示里说的主操作按钮始终看得见 */
+.panel-actions {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 0 -12px 8px;
+  padding: 6px 12px 8px;
+  background: var(--panel-bg);
+  box-shadow: 0 1px 0 var(--line);
+}
+.panel-actions:empty { display: none; }
+.panel-actions .ctl { margin: 0; }
+.panel-actions .ctl-button { flex: 1 1 auto; }
+.panel-actions .ctl-text { flex: 1 1 100%; }
+/* 主操作档：写在基座之后，并且带上 .btn 提高优先级（基座里的 .ctl-button button 比单个类名更具体）。
+   主操作条里只有标了主操作（.lvl-action）的按钮走这一档，同一条里的其余按钮（重置之类）留在基座的普通档，主次一眼可分 */
+.panel-actions .ctl-button button.btn.lvl-action,
+.btn.lvl-action {
+  background: var(--btn-primary-bg);
+  border-color: var(--btn-primary-bg);
+  color: var(--btn-primary-ink);
+  font-weight: var(--w-action);
+}
+.panel-actions .ctl-button button.btn.lvl-action:hover,
+.btn.lvl-action:hover { background: var(--btn-primary-hover); border-color: var(--btn-primary-hover); }
+/* 运行中：绿色实底 + 文字前的呼吸点（与「选中」的墨色、「主操作」的蓝色都不同）。
+   动画期间整条主操作条上的主操作换成这一档；时间轴按键与外壳补的「下渗」各自带 .is-running。 */
+.panel-actions.is-running .ctl-button button.btn.lvl-action,
+.panel-actions.is-running > .entry-btn,
+.btn.is-running {
+  background: var(--run-bg);
+  border-color: var(--run-line);
+  color: var(--run-ink);
+}
+.panel-actions.is-running .ctl-button button.btn.lvl-action:hover,
+.panel-actions.is-running > .entry-btn:hover,
+.btn.is-running:hover { background: var(--run-bg); border-color: var(--run-line); }
+.panel-actions.is-running .ctl-button button.btn.lvl-action::before,
+.panel-actions.is-running > .entry-btn::before,
+.btn.is-running::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: run-pulse 1.1s ease-in-out infinite;
+}
+@keyframes run-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+/* 减少动效：所有过渡与动画压到接近 0，运行中的呼吸点直接停掉；画面切换、抽屉滑入、过渡动画都不再抖 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .panel-actions.is-running .ctl-button button.btn.lvl-action::before,
+  .panel-actions.is-running > .entry-btn::before,
+  .btn.is-running::before { animation: none; }
+}
+/* 更高对比度偏好：边框与次级文字再压深 / 提亮一档 */
+@media (prefers-contrast: more) {
+  :root { --line: #5f584d; --btn-line: #4a5562; --muted: #3f4854; --legend-bar-line: rgba(0, 0, 0, 0.8); }
+  [data-theme="dark"] { --line: #9fb0bf; --btn-line: #9fb0bf; --muted: #c8d2dc; --legend-bar-line: rgba(255, 255, 255, 0.85); }
+}
+/* 强制色彩模式（Windows 高对比等）：控件边界与选中态改走系统色，焦点框统一用 Highlight；图例纹理保留 */
+@media (forced-colors: active) {
+  .btn, .tab, .subtab, .plain, .terrain-btn, .chip, .scheme-btn, .set-opt, .panel-section, .panel-toggle,
+  .ctl-select select, .ctl-input input, .ctl-checkbox input, .panel-canvas, #legend, #settings, #panel, #time-axis-track {
+    border: 1px solid ButtonText;
+  }
+  .btn:focus-visible, .tab:focus-visible, .subtab:focus-visible, .plain:focus-visible, .terrain-btn:focus-visible,
+  .chip:focus-visible, .scheme-btn:focus-visible, .set-opt:focus-visible, .panel-section:focus-visible,
+  .panel-toggle:focus-visible, .ctl-select select:focus-visible, .ctl-input input:focus-visible,
+  .ctl-checkbox input:focus-visible, .ctl-slider input[type="range"]:focus-visible,
+  #view3d:focus-visible, #view2d:focus-visible, #time-axis-track:focus-visible {
+    outline: 2px solid Highlight;
+  }
+  .btn.on, .tab.on, .subtab.on, .set-opt.on { border: 2px solid Highlight; }
+  .legend-patterns { forced-color-adjust: none; }
+}
+/* 过程入口按键（地形实验室的降水 / 流水侵蚀 / 风沙侵蚀）：并排占满一行，剩余空间均分；对应的参数分组展开时按键换成选中态。
+   按文字宽度起排、且不被压到比文字还窄（min-width: max-content）：一行放不下时整颗换到下一行，文字不裁切、不叠字 */
+.panel-actions > .entry-btn { flex: 1 1 auto; min-width: max-content; padding: 6px 8px; }
+#viewport > .panel-actions {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  max-width: min(420px, calc(100% - 20px));
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--legend-bg);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+}
+/* 浮在画布上时按钮按文字宽度排，不撑满整条 */
+#viewport > .panel-actions .ctl-button { flex: 0 0 auto; }
+#viewport > .panel-actions > .entry-btn { flex: 0 0 auto; padding: 4px 10px; }
+
+/* 设置页：与参数面板同一个格子。面板先收起，设置页再从右侧滑入：
+   外框宽度从窄边宽度过渡到 320，内容同步从右侧平移回原位，两者都是 300 ms 缓入缓出。 */
+#settings {
+  grid-area: panel;
+  z-index: 2;
+  width: 22px;
+  overflow: hidden;
+  border-left: 1px solid var(--line);
+  background: var(--panel-bg);
+  transition: width 300ms cubic-bezier(0.45, 0, 0.55, 1);
+}
+#settings.open { width: 320px; overflow-y: auto; }
+.set-inner {
+  width: 320px;
+  padding: 10px 12px 16px;
+  transform: translateX(100%);
+  transition: transform 300ms cubic-bezier(0.45, 0, 0.55, 1);
+}
+#settings.open .set-inner { transform: translateX(0); }
+.set-title { margin: 2px 0 8px; font-size: 1.08rem; }
+/* 设置页每一项：项目名一行，下面是该选项的分段按钮（全部选项直接可见，选中项实底反白） */
+.set-row { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.set-name { display: block; margin-bottom: 6px; color: var(--text); font-weight: 600; }
+.set-seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.set-opt { flex: 1 1 auto; padding: 4px 8px; }
+.set-note { margin: 8px 0; line-height: 1.6; }
+.set-confirm { width: 100%; margin-top: 10px; padding: 6px 10px; }
+
+/* 要点提示条：文字一行；面板整体收起时右侧多一个「展开参数面板」按钮 */
+#hint {
+  grid-area: hint;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  padding: 6px 12px;
+  background: var(--top);
+  color: var(--hint-ink);
+  font-size: 0.92rem;
+}
+.hint-text { flex: 1 1 auto; min-width: 0; }
+.hint-more { flex: 0 0 auto; }
+
+/* 首访引导：盖在页面上的说明卡（第一次打开时出现，点「开始使用」或按 Esc 关闭；之后从顶栏「说明」再打开） */
+.guide {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(8, 12, 18, 0.55);
+}
+.guide-card {
+  width: min(560px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 18px 20px;
+  border-radius: 10px;
+  background: var(--panel-bg);
+  color: var(--text);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+}
+.guide-title { margin: 0 0 8px; font-size: 1.23rem; font-weight: 700; }
+.guide-what { margin: 0 0 10px; line-height: 1.6; }
+.guide-list { margin: 0 0 14px; padding-left: 1.4em; line-height: 1.7; }
+.guide-list li { margin: 2px 0; }
+#guide-close { width: 100%; padding: 8px 12px; }
+
+/* 底部导航与地貌选择条：只给窄屏（≤768px）用；中等宽度（769–1024px）只用顶栏下方的地貌弹层。桌面端不参与布局 */
+#bottom-nav, #terrain-sheet { display: none; }
+/* 「地貌」按钮只在中等宽度出现：七个地貌按钮收进弹层，顶栏里留它开合 */
+#btn-terrain-menu { display: none; }
+
+/* ---------------------------------------------------------------- 中等宽度（769–1024px）：地貌按钮收进弹层
+   顶栏那一段约 1376px 宽，1024 宽的笔记本上七个地貌按钮只看得见一两个；这一档把它们收进顶栏下方的弹层，
+   「随机再造」「地形塑造」仍留在顶栏。弹层的上沿贴在顶栏下沿（--top-h 由外壳按顶栏的实际高度写入）。 */
+@media (min-width: 769px) and (max-width: 1024px) {
+  #btn-terrain-menu { display: inline-flex; }
+  #terrain-sheet {
+    position: fixed;
+    top: var(--top-h, 44px);
+    left: 0;
+    right: 0;
+    z-index: 25;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 10px;
+    background: var(--sub-bg);
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.22);
+  }
+  #terrain-sheet #terrain-buttons { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+  #terrain-sheet .terrain-btn { flex: 1 1 12%; padding: 6px 8px; }
+}
+
+/* ---------------------------------------------------------------- 窄屏（≤768px）：结构重排
+   顶栏只留标题与帧率；四个主标签、地貌切换、参数面板与设置页都收到底部导航；
+   参数面板与设置页改成从底部弹出的抽屉，地貌选择条从导航上沿弹出；主视区占满上方。
+   抽屉与选择条的下沿停在底部导航上沿（--nav-h 由外壳按底部导航的实际高度写入 #app）。 */
+@media (max-width: 768px) {
+  #app {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "top" "sub" "stage" "hint" "nav";
+    height: 100vh;
+    height: 100dvh;
+  }
+  #top-scroll, #btn-settings { display: none; }
+  #topbar { padding: 4px 10px; }
+  #topbar h1 { font-size: 1.08rem; }
+  #sub-tabs { flex-wrap: nowrap; overflow-x: auto; padding: 4px 8px; }
+  .subtab { flex: 0 0 auto; }
+  #stage { grid-template-rows: minmax(0, 1fr) 150px; }
+  #hint { padding: 4px 10px; font-size: 0.85rem; max-height: 4.6em; }
+  .hint-text { overflow-y: auto; }
+  .hint-more { display: none; }
+  #legend { font-size: 0.8rem; }
+  .legend-body { height: 96px; }
+
+  /* 底部导航：上排四个主标签，下排地貌 / 参数 / 设置 */
+  #bottom-nav {
+    grid-area: nav;
+    position: relative;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px 6px 6px;
+    background: var(--top);
+    color: var(--top-ink);
+    border-top: 1px solid var(--top-line);
+    /* 与顶栏同一套深色控件变量 */
+    --btn-bg: var(--top-btn);
+    --btn-line: var(--top-line);
+    --btn-ink: var(--top-ink);
+    --btn-hover-bg: var(--top-btn-hover);
+    --btn-hover-line: var(--top-hover);
+    --btn-active-bg: var(--top-on);
+    --btn-on-bg: var(--top-on);
+    --btn-on-line: var(--top-on-line);
+    --btn-on-ink: var(--top-ink);
+    --btn-focus: var(--top-on-line);
+  }
+  /* 触摸目标：底部导航与地貌选择条里的每个按钮点击区域不小于 44×44 */
+  #nav-main { display: flex; gap: 4px; overflow-x: auto; }
+  #nav-main .tab { flex: 1 1 auto; padding: 8px 6px; min-height: 44px; min-width: 44px; }
+  #nav-actions { display: flex; gap: 4px; }
+  #nav-actions .btn { flex: 1 1 auto; padding: 8px 6px; min-height: 44px; min-width: 44px; }
+
+  /* 地貌选择条：从底部导航上沿弹出，七个地貌按钮 + 随机再造 + 地形塑造 */
+  #terrain-sheet {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: var(--nav-h, 0px);
+    z-index: 25;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    max-height: 46vh;
+    overflow-y: auto;
+    padding: 10px;
+    background: var(--sub-bg);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.22);
+  }
+  #terrain-sheet #terrain-buttons { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+  #terrain-sheet .terrain-btn, #terrain-sheet .plain { flex: 1 1 44%; padding: 6px 8px; justify-content: flex-start; min-height: 44px; min-width: 44px; }
+
+  /* 参数面板：从底部弹出的抽屉；收起 = 滑到屏幕下方之外 */
+  #panel {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: var(--nav-h, 0px);
+    z-index: 20;
+    width: auto;
+    max-height: 62vh;
+    flex-direction: column;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 10px 10px 0 0;
+    box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.22);
+    transform: translateY(105%);
+    visibility: hidden;
+    transition: transform 280ms cubic-bezier(0.45, 0, 0.55, 1), visibility 0s linear 280ms;
+  }
+  #panel.panel-collapsed { width: auto; transform: translateY(105%); visibility: hidden; }
+  #panel:not(.panel-collapsed) {
+    transform: translateY(0);
+    visibility: visible;
+    transition: transform 280ms cubic-bezier(0.45, 0, 0.55, 1), visibility 0s;
+  }
+  .panel-toggle { display: none; }
+  .panel-content { padding: 8px 12px 16px; }
+
+  /* 设置页：同样是从底部弹出的抽屉 */
+  #settings {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: var(--nav-h, 0px);
+    z-index: 21;
+    width: auto;
+    max-height: 62vh;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 10px 10px 0 0;
+    box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.22);
+    transform: translateY(105%);
+    transition: transform 300ms cubic-bezier(0.45, 0, 0.55, 1);
+  }
+  #settings.open { width: auto; overflow-y: auto; transform: translateY(0); }
+  #settings .set-inner, #settings.open .set-inner { width: auto; transform: none; transition: none; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <h1>交互式地理模拟沙盘</h1>
+    <div id="top-scroll" role="group" aria-label="主标签、地貌与地形塑造">
+      <div id="main-tabs" role="tablist"></div>
+      <div id="terrain-buttons" role="group" aria-label="地形类型"></div>
+      <button id="btn-terrain-menu" class="plain" type="button" aria-expanded="false" aria-controls="terrain-sheet">地貌</button>
+      <button id="btn-random" class="plain" type="button">随机再造</button>
+      <button id="btn-shape" class="plain" type="button" aria-pressed="false">地形塑造</button>
+    </div>
+    <div id="top-right">
+      <span id="fps" hidden></span>
+      <button id="btn-labels" class="plain" type="button" aria-pressed="true">图上文字</button>
+      <button id="btn-guide" class="plain" type="button" aria-haspopup="dialog" aria-controls="guide">说明</button>
+      <button id="btn-settings" class="plain" type="button" aria-expanded="false">设置</button>
+    </div>
+  </header>
+  <div id="sub-tabs" role="tablist" hidden></div>
+  <main id="stage">
+    <section id="viewport">
+      <canvas id="view3d" role="application" tabindex="0" aria-label="3D 地形视图"></canvas>
+      <canvas id="view2d" role="application" tabindex="0" aria-label="2D 俯视图" hidden></canvas>
+      <canvas id="compass" role="img" aria-label="方位指向"></canvas>
+      <div id="legend" hidden></div>
+      <div id="notice" role="status" aria-live="polite" hidden></div>
+    </section>
+    <section id="profile">
+      <div id="timebar">
+        <button id="btn-time" class="btn" type="button" aria-pressed="true">继续</button>
+        <span id="time-now" class="lvl-key">08:00</span>
+        <div id="time-axis" role="group" aria-label="时间轴">
+          <div id="time-axis-track" role="slider" tabindex="0" aria-label="时间轴" aria-valuemin="0" aria-valuemax="24" aria-valuenow="8" aria-valuetext="08:00">
+            <div id="time-axis-fill"></div>
+            <div id="time-axis-mark"></div>
+            <span class="time-tick" style="left: 0%">00</span>
+            <span class="time-tick" style="left: 25%">06</span>
+            <span class="time-tick" style="left: 50%">12</span>
+            <span class="time-tick" style="left: 75%">18</span>
+            <span class="time-tick" style="left: 100%">24</span>
+          </div>
+        </div>
+      </div>
+      <div id="profile-plot"><canvas id="profile-canvas" role="img" aria-label="A→B 剖面图"></canvas></div>
+    </section>
+  </main>
+  <aside id="panel" aria-label="参数面板"></aside>
+  <section id="settings" aria-label="设置" hidden></section>
+  <footer id="hint" role="status" aria-live="polite" aria-atomic="true"></footer>
+  <!-- 窄屏（≤768px）才显示：四个主标签与地貌 / 参数 / 设置都收在这里；主标签与地貌按钮由外壳挪进来 -->
+  <nav id="bottom-nav" aria-label="底部导航">
+    <div id="nav-main"></div>
+    <div id="nav-actions">
+      <button id="nav-terrain" class="btn" type="button" aria-expanded="false" aria-controls="terrain-sheet">地貌</button>
+      <button id="nav-panel" class="btn" type="button" aria-pressed="false">参数</button>
+      <button id="nav-settings" class="btn" type="button" aria-pressed="false">设置</button>
+    </div>
+  </nav>
+  <section id="terrain-sheet" role="group" aria-label="地貌与地形塑造" hidden></section>
+</div>
+<!-- 首访引导：第一次打开时说明「这页是干嘛的」与几个基本操作；文字由外壳按当前语言写入 -->
+<div id="guide" class="guide" role="dialog" aria-modal="true" aria-labelledby="guide-title" hidden>
+  <div class="guide-card">
+    <h2 id="guide-title" class="guide-title"></h2>
+    <p id="guide-what" class="guide-what"></p>
+    <ol id="guide-list" class="guide-list"></ol>
+    <button id="guide-close" class="btn lvl-action" type="button"></button>
+  </div>
+</div>
+<script id="app-bundle">/*__BUNDLE__*/</script>
+<!-- 首屏之外的五个模块：各一段惰性文本块，页面出图后由 main.js 取出文本、创建 script 元素执行（不发起网络请求） -->
+<!--__CHUNKS__-->
+</body>
+</html>
