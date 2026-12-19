@@ -102,6 +102,15 @@ registerLazyModule({
   },
 });
 registerLazyModule({
+  id: 'flow',
+  group: 'hazard',
+  name: '坡面水流（演示）',
+  load: () => {
+    runChunk('flow')();
+    note('register:flow');
+  },
+});
+registerLazyModule({
   id: 'weather',
   group: 'weather',
   name: '气象沙盘',

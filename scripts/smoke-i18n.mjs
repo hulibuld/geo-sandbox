@@ -7,6 +7,8 @@ import { dict as debris } from '../src/modules/debris.i18n.js';
 import { dict as rainlab } from '../src/modules/rainlab.i18n.js';
 import { dict as weather } from '../src/modules/weather.i18n.js';
 import { dict as heat } from '../src/modules/heat.i18n.js';
+import { dict as compare } from '../src/modules/compare.i18n.js';
+import { dict as flow } from '../src/modules/flow.i18n.js';
 
 for (const [id, d] of [
   ['terrain-lab', terrain],
@@ -15,6 +17,8 @@ for (const [id, d] of [
   ['rainlab', rainlab],
   ['weather', weather],
   ['heat', heat],
+  ['compare', compare],
+  ['flow', flow],
 ]) {
   registerMessages(id, d);
 }
@@ -48,6 +52,8 @@ check('三语清单：外壳与六个模块都登记了 zh-CN / zh-TW / en-US', 
     ['rainlab', rainlab],
     ['weather', weather],
     ['heat', heat],
+    ['compare', compare],
+    ['flow', flow],
   ]) {
     for (const loc of LOCALES) assert(dict[loc] && typeof dict[loc] === 'object', `${name} 缺 ${loc}`);
   }
@@ -62,6 +68,8 @@ check('键与占位符：每个 zh-CN 键在 zh-TW / en-US 都有非空译文，
     ['rainlab', rainlab],
     ['weather', weather],
     ['heat', heat],
+    ['compare', compare],
+    ['flow', flow],
   ]) {
     const zh = dict['zh-CN'];
     for (const loc of ['zh-TW', 'en-US']) {
@@ -71,6 +79,35 @@ check('键与占位符：每个 zh-CN 键在 zh-TW / en-US 都有非空译文，
         eq(placeholders(other[key]), placeholders(zh[key]), `${name} ${loc} ${key} 占位符`);
       }
       for (const key of Object.keys(other)) assert(key in zh, `${name} ${loc} 多余键 ${key}`);
+    }
+  }
+});
+
+check('英文词典不残留中文：除出处里的论文原题外，en-US 值不得含中文字符', () => {
+  // 这些键的英文译文按规范保留中文论文题名与语言自称
+  const allowCjk = new Set([
+    'fos.note',
+    'debris.note',
+    'rainlab.params.note',
+    'rainlab.note',
+    'heat.note',
+    'settings.locale.zh-CN',
+    'settings.locale.zh-TW',
+  ]);
+  for (const [name, dict] of [
+    ['shell', SHELL],
+    ['terrain', terrain],
+    ['fos', fos],
+    ['debris', debris],
+    ['rainlab', rainlab],
+    ['weather', weather],
+    ['heat', heat],
+    ['compare', compare],
+    ['flow', flow],
+  ]) {
+    for (const [key, value] of Object.entries(dict['en-US'])) {
+      if (allowCjk.has(key)) continue;
+      assert(!/[\u4e00-\u9fff]/.test(value), `${name} en-US ${key} 仍含中文：${String(value).slice(0, 40)}`);
     }
   }
 });

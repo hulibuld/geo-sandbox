@@ -1219,6 +1219,7 @@ function buildReport(ctx) {
   const { panel, t } = ctx;
   if (!reportDraft) reportDraft = loadReportDraft();
   const sec = panel.section(t('rainlab.sec.report'), { key: 'rainlab.report' });
+  panel.text(`<strong>${t('rainlab.badge')}</strong>`);
   const warns = [];
   const inputs = [];
   REPORT_ITEMS.forEach((key, k) => {

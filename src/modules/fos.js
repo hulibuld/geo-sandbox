@@ -335,7 +335,7 @@ function buildPanel(ctx) {
       panel.button({ label: t('fos.collapse.reset'), onClick: () => resetCollapse(ctx) });
     });
   }
-  panel.section(t('fos.sec.params'), { key: 'fos.params' });
+  panel.section(t('fos.sec.params'), { key: 'fos.params', defaultOpen: true });
   handles.rain = panel.slider({
     label: t('fos.rain'),
     min: 0,

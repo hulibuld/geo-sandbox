@@ -345,7 +345,7 @@ function buildPanel(ctx) {
     }
   }
 
-  panel.section(t('weather.sec.params'), { key: 'weather.params' });
+  panel.section(t('weather.sec.params'), { key: 'weather.params', defaultOpen: true });
   handles.t0 = panel.slider({
     label: t('weather.t0'),
     min: -10,

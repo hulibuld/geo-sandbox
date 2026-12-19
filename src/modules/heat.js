@@ -1,8 +1,23 @@
 // heat.js —— 06 城市热岛的外壳接入：覆被比例滑块（加总不超过 100%）、经验式参数、地表温度热力着色、
 // 读数句式、热岛剖面、要点提示条、公式与出处。
 // import 时不碰 DOM，所有 DOM 操作都在 onEnter 里。
-import { state, setState } from '../core.js';
+import { state, setState, WORLD } from '../core.js';
 import { registerModule, registerMessages, layoutProfile, nearestSampleIndex, fmtRead } from '../shell/index.js';
+import {
+  TILE,
+  createTiles,
+  paintTiles,
+  floodTiles,
+  applyTileOverrides,
+  countPainted,
+  hashTiles,
+  createHistory,
+  pushHistory,
+  undoStep,
+  redoStep,
+  clearRedo,
+  clearHistory,
+} from './tiles.core.js';
 import { tempColor } from './weather.core.js';
 import {
   BENCH,
@@ -40,6 +55,18 @@ let shown = null; // 画面上当前的三类格数 { built, water, green }（�
 let coverAnim = null; // 逐批落格过渡 { from, to, t0 }
 let coverFrame = 0;
 let familyCache = '';
+
+// ---------------------------------------------------------------- 手涂覆被（B4）
+let tileHistory = createHistory(50); // 新历史栈：与地形的 editUndo 分开，上限 50 步
+let tileOn = false; // 手涂开关
+let tileTool = 'paint'; // 'paint' | 'fill'
+let tileCode = TILE.BUILT; // 1 建成区 / 2 水体 / 3 绿地 / 0 橡皮（自动）
+let tileRadius = 1; // 笔刷方形半径（格）：1 → 3×3
+let tileWork = null; // 一笔进行中的工作副本
+let tileStroke = null; // { N, before, after }
+let tileGeom = { N: 0, type: '' }; // 上一次计算时的栅格尺寸与地貌类型
+let tileMsg = ''; // 静态提示 key（重采样 / 历史清空）
+let tileKeyBound = false;
 
 const pct = (v) => `${Math.round(v * 100)}%`;
 const pctNum = (v) => Math.round(v * 100);
@@ -143,6 +170,201 @@ function updateReadouts(ctx) {
       x: Math.abs(delta).toFixed(1),
     }),
   );
+  if (handles.rTile) {
+    const k = state.tiles && state.tiles.N === last.grid.N ? countPainted(state.tiles) : 0;
+    handles.rTile.set(fmt(t('heat.tiles.countVal'), { n: k }));
+  }
+  if (handles.tileMsgEl) handles.tileMsgEl.textContent = tileMsg ? t(tileMsg) : '';
+}
+
+// ---------------------------------------------------------------- 手涂覆被（B4）
+// 世界坐标 → 栅格格号：makeGrid 的 j 从 y = −1 起随 j 增大，与 view2d.toWorld 的 y（屏幕向上为正）方向一致。
+function tileIndex(ctx, x, y) {
+  const N = ctx.grid.N;
+  const i = Math.min(N - 1, Math.max(0, Math.floor(((x + WORLD.HALF) / (2 * WORLD.HALF)) * N)));
+  const j = Math.min(N - 1, Math.max(0, Math.floor(((y + WORLD.HALF) / (2 * WORLD.HALF)) * N)));
+  return [i, j];
+}
+
+// 当前栅格上的工作副本：没有 tiles 或 N 对不上就从全 0 开始（不直接改 state 里的对象）
+function workingTiles(ctx) {
+  const N = ctx.grid.N;
+  if (state.tiles && state.tiles.version === 1 && state.tiles.N === N && state.tiles.codes) {
+    return { version: 1, N, codes: new Uint8Array(state.tiles.codes) };
+  }
+  return createTiles(N);
+}
+
+// 提交新码：总是换一个新对象，subscribe 才会收到 tiles 键并重算热岛
+function commitTiles(tiles) {
+  setState({ tiles: { version: 1, N: tiles.N, codes: new Uint8Array(tiles.codes) } });
+}
+
+function tileStrokeStart(x, y) {
+  const ctx = current;
+  if (!ctx || !tileOn || !ctx.grid) return;
+  const grid = ctx.grid;
+  const [i, j] = tileIndex(ctx, x, y);
+  tileWork = workingTiles(ctx);
+  tileStroke = { N: grid.N, before: new Uint8Array(tileWork.codes), after: null };
+  const changed = tileTool === 'fill'
+    ? floodTiles(tileWork, i, j, tileCode)
+    : paintTiles(tileWork, { i, j, radius: tileRadius, code: tileCode });
+  if (changed > 0) {
+    tileStroke.after = new Uint8Array(tileWork.codes);
+    commitTiles(tileWork);
+  } else {
+    tileWork = null;
+    tileStroke = null;
+  }
+}
+
+function tileStrokeMove(x, y) {
+  const ctx = current;
+  if (!ctx || !tileOn || !ctx.grid || !tileStroke || !tileWork || tileTool === 'fill') return;
+  const [i, j] = tileIndex(ctx, x, y);
+  const changed = paintTiles(tileWork, { i, j, radius: tileRadius, code: tileCode });
+  if (changed > 0) {
+    tileStroke.after = new Uint8Array(tileWork.codes);
+    commitTiles(tileWork);
+  }
+}
+
+function tileStrokeEnd() {
+  if (tileStroke && tileStroke.after) {
+    const before = hashTiles({ N: tileStroke.N, codes: tileStroke.before });
+    const after = hashTiles({ N: tileStroke.N, codes: tileStroke.after });
+    if (before !== after) {
+      pushHistory(tileHistory, { N: tileStroke.N, before: tileStroke.before, after: tileStroke.after, note: 'tiles' });
+    }
+  }
+  tileWork = null;
+  tileStroke = null;
+  refreshTileControls();
+}
+
+function refreshTileControls() {
+  if (handles.tileToggle) handles.tileToggle.setAttribute('aria-pressed', tileOn ? 'true' : 'false');
+  if (handles.tileUndo) handles.tileUndo.disabled = !tileHistory.undo.length;
+  if (handles.tileRedo) handles.tileRedo.disabled = !tileHistory.redo.length;
+  if (handles.tileClear) {
+    const k = state.tiles && current && current.grid && state.tiles.N === current.grid.N ? countPainted(state.tiles) : 0;
+    handles.tileClear.disabled = k === 0;
+  }
+}
+
+function applyTileEditMode() {
+  const ctx = current;
+  if (!ctx || !ctx.view2d) return;
+  if (tileOn && state.ui.view === '2d' && ctx.grid) {
+    const cellM = ctx.grid.cellM || 0;
+    ctx.view2d.setEditMode({
+      radiusM: tileRadius * cellM,
+      onStart: (x, y) => tileStrokeStart(x, y),
+      onMove: (x, y) => tileStrokeMove(x, y),
+      onEnd: () => tileStrokeEnd(),
+    });
+  } else {
+    ctx.view2d.setEditMode(null);
+  }
+}
+
+function setTileMode(on, btn) {
+  tileOn = !!on;
+  const b = btn || handles.tileToggle;
+  if (b) b.setAttribute('aria-pressed', tileOn ? 'true' : 'false');
+  const ctx = current;
+  if (!ctx) return;
+  if (tileOn && state.ui.view !== '2d') {
+    ctx.view2d.setEditMode(null);
+    ctx.hint.set(ctx.t('heat.tiles.need2d'));
+  } else {
+    applyTileEditMode();
+    if (tileOn) ctx.hint.set(ctx.t('heat.tiles.on'));
+  }
+}
+
+// 历史应用：先确认和当前栅格、当前涂改对得上，避免用到过期的步骤
+function applyTileHistory(res, expect) {
+  const ctx = current;
+  if (!res || !ctx || !ctx.grid || res.N !== ctx.grid.N) return false;
+  const curHash = state.tiles && state.tiles.N === res.N ? hashTiles(state.tiles) : hashTiles(createTiles(res.N));
+  if (curHash !== expect) {
+    clearHistory(tileHistory);
+    refreshTileControls();
+    return false;
+  }
+  commitTiles({ N: res.N, codes: res.codes });
+  refreshTileControls();
+  return true;
+}
+
+function undoPaint() {
+  const top = tileHistory.undo[tileHistory.undo.length - 1];
+  if (!top) return false;
+  const expect = hashTiles({ N: top.N, codes: top.after });
+  const res = undoStep(tileHistory);
+  const ok = applyTileHistory(res, expect);
+  if (!ok) return false;
+  return true;
+}
+
+function redoPaint() {
+  const top = tileHistory.redo[tileHistory.redo.length - 1];
+  if (!top) return false;
+  const expect = hashTiles({ N: top.N, codes: top.before });
+  const res = redoStep(tileHistory);
+  return applyTileHistory(res, expect);
+}
+
+function clearAllPaint() {
+  const ctx = current;
+  if (!ctx || !ctx.grid) return;
+  const grid = ctx.grid;
+  const currentCodes =
+    state.tiles && state.tiles.version === 1 && state.tiles.N === grid.N && state.tiles.codes
+      ? new Uint8Array(state.tiles.codes)
+      : new Uint8Array(grid.N * grid.N);
+  let any = false;
+  for (let k = 0; k < currentCodes.length; k++) {
+    if (currentCodes[k] > 0) {
+      any = true;
+      break;
+    }
+  }
+  if (!any) return;
+  const after = new Uint8Array(currentCodes.length);
+  pushHistory(tileHistory, { N: grid.N, before: currentCodes, after, note: 'tiles' });
+  commitTiles({ N: grid.N, codes: after });
+  refreshTileControls();
+}
+
+// 地形尺寸 / 类型变了：历史清空，并给出静态提示（重采样本身由外壳负责）
+function noteTileGeom(grid) {
+  const type = state.terrain.type;
+  if (tileGeom.N && (tileGeom.N !== grid.N || tileGeom.type !== type)) {
+    clearHistory(tileHistory);
+    const k = state.tiles && state.tiles.codes && state.tiles.N === grid.N ? countPainted(state.tiles) : 0;
+    tileMsg = k > 0 ? 'heat.tiles.resampled' : 'heat.tiles.histCleared';
+  }
+  tileGeom = { N: grid.N, type };
+  refreshTileControls();
+}
+
+// 键盘撤销 / 重做：输入框里不抢键
+function onTileKey(e) {
+  if (!current) return;
+  const tgt = e.target;
+  if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.tagName === 'SELECT' || tgt.isContentEditable)) return;
+  if (!(e.ctrlKey || e.metaKey)) return;
+  const k = String(e.key || '').toLowerCase();
+  if (k === 'z') {
+    if (e.shiftKey) {
+      if (redoPaint()) e.preventDefault();
+    } else if (undoPaint()) e.preventDefault();
+  } else if (k === 'y') {
+    if (redoPaint()) e.preventDefault();
+  }
 }
 
 // ---------------------------------------------------------------- 热岛剖面
@@ -396,9 +618,12 @@ function paint(counts) {
     orders,
     terrain,
   );
-  const temp = heatField(cls.marks, p);
+  // 手涂覆被：在自动分类之上叠加（codes > 0 的格优先），只重算温度场，不重建地形栅格
+  const hasTiles = state.tiles && state.tiles.version === 1 && state.tiles.N === grid.N;
+  const marks = hasTiles ? applyTileOverrides(cls.marks, state.tiles) : cls.marks;
+  const temp = heatField(marks, p);
   const stats = heatStats(temp, cls.counts);
-  last = { ...last, cls, temp, stats };
+  last = { ...last, cls, marks, temp, stats };
   installField(ctx);
   updateReadouts(ctx);
   drawProfile();
@@ -441,6 +666,7 @@ function recompute(animate = false) {
   const ctx = current;
   const grid = ctx.grid;
   if (!grid) return;
+  noteTileGeom(grid);
   const p = { tBase: state.weather.t0, a: state.heat.a, b: state.heat.b, c: state.heat.c };
   const shares = { built: state.cover.built, green: greenShare(state.cover), water: state.cover.water };
   // 覆被看地形：按高程与坡度排权重，陡坡与水面不铺建成区，水体类直接取真实水面格
@@ -473,7 +699,8 @@ function buildPanel(ctx) {
   const { panel, t } = ctx;
   handles = {};
 
-  panel.section(t('heat.sec.cover'), { key: 'heat.cover' });
+  panel.section(t('heat.sec.cover'), { key: 'heat.cover', defaultOpen: true });
+  panel.text(`<strong>${t('heat.badge')}</strong>`);
   handles.built = panel.slider({
     label: t('heat.built'),
     min: 0,
@@ -508,7 +735,54 @@ function buildPanel(ctx) {
   handles.rWaterCells = panel.readout({ label: t('heat.read.waterCells'), value: '—' });
   panel.text(t('heat.cover.note'));
 
-  panel.section(t('heat.sec.params'), { key: 'heat.params' });
+  // 手涂覆被：只在 2D 视图生效（3D 不支持画布笔刷）；比例滑块仍然有效，涂过的格优先
+  const tilesSec = panel.section(t('heat.tiles.sec'), { key: 'heat.tiles' });
+  handles.tileToggle = panel.button({ label: t('heat.tiles.toggle'), onClick: (btn) => setTileMode(!tileOn, btn) });
+  handles.tileToggle.setAttribute('aria-pressed', tileOn ? 'true' : 'false');
+  panel.select({
+    label: t('heat.tiles.tool'),
+    value: tileTool,
+    options: [
+      { value: 'paint', label: t('heat.tiles.tool.paint') },
+      { value: 'fill', label: t('heat.tiles.tool.fill') },
+    ],
+    onChange: (v) => {
+      tileTool = v === 'fill' ? 'fill' : 'paint';
+    },
+  });
+  panel.select({
+    label: t('heat.tiles.code'),
+    value: String(tileCode),
+    options: [
+      { value: String(TILE.BUILT), label: t('heat.tiles.code.built') },
+      { value: String(TILE.WATER), label: t('heat.tiles.code.water') },
+      { value: String(TILE.GREEN), label: t('heat.tiles.code.green') },
+      { value: String(TILE.AUTO), label: t('heat.tiles.code.auto') },
+    ],
+    onChange: (v) => {
+      tileCode = Number(v) || 0;
+    },
+  });
+  panel.select({
+    label: t('heat.tiles.size'),
+    value: String(tileRadius),
+    options: ['1', '3', '5'].map((n) => ({ value: n, label: fmt(t('heat.tiles.sizeOpt'), { n }) })),
+    onChange: (v) => {
+      tileRadius = Number(v) || 1;
+      if (tileOn) applyTileEditMode();
+    },
+  });
+  handles.tileUndo = panel.button({ label: t('heat.tiles.undo'), onClick: () => undoPaint() });
+  handles.tileRedo = panel.button({ label: t('heat.tiles.redo'), onClick: () => redoPaint() });
+  handles.tileClear = panel.button({ label: t('heat.tiles.clear'), onClick: () => clearAllPaint() });
+  handles.rTile = panel.readout({ label: t('heat.tiles.count'), value: '—' });
+  handles.tileMsgEl = document.createElement('div');
+  handles.tileMsgEl.className = 'ctl ctl-text heat-tiles-msg';
+  tilesSec.body.appendChild(handles.tileMsgEl);
+  panel.text(t('heat.tiles.note'));
+  refreshTileControls();
+
+  panel.section(t('heat.sec.params'), { key: 'heat.params', defaultOpen: true });
   handles.a = panel.slider({
     label: t('heat.a'),
     min: 0,
@@ -578,7 +852,14 @@ function onEnter(ctx) {
 function onLeave() {
   const ctx = current;
   stopCoverAnim();
-  if (ctx) ctx.fields.clearField(FIELD);
+  if (ctx) {
+    ctx.fields.clearField(FIELD);
+    if (ctx.view2d) ctx.view2d.setEditMode(null); // 离开模块：退出画布笔刷
+  }
+  tileOn = false;
+  tileWork = null;
+  tileStroke = null;
+  clearRedo(tileHistory); // 切模块清空 redo；undo 栈仍在内存，可跨模块回来
   current = null;
   handles = {};
   last = null;
@@ -589,7 +870,8 @@ function onLeave() {
 
 function onState(keys) {
   if (!current) return;
-  if (!keys.some((k) => k === 'cover' || k === 'heat' || k === 'weather' || k === 'terrain' || k === 'ui')) return;
+  if (keys.includes('ui')) applyTileEditMode(); // 2D 与 3D 切换时开 / 关画布笔刷
+  if (!keys.some((k) => k === 'cover' || k === 'heat' || k === 'weather' || k === 'terrain' || k === 'ui' || k === 'tiles')) return;
   recompute(true);
 }
 
@@ -604,6 +886,10 @@ function onTheme() {
 
 export function registerHeat() {
   registerMessages(MODULE_ID, dict);
+  if (!tileKeyBound && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('keydown', onTileKey);
+    tileKeyBound = true;
+  }
   registerModule({
     id: MODULE_ID,
     group: 'heat',

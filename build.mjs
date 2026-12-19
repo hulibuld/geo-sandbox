@@ -77,6 +77,7 @@ const CHUNKS = [
   { id: 'debris', file: 'debris.js', register: 'registerDebris' },
   { id: 'weather', file: 'weather.js', register: 'registerWeather' },
   { id: 'heat', file: 'heat.js', register: 'registerHeat' },
+  { id: 'flow', file: 'flow.js', register: 'registerFlow' },
 ];
 
 // 第一块与后续分块共用的模块实例：后续分块里对它们的 import 被换成读全局对象 globalThis.__geoShared。
@@ -303,7 +304,7 @@ for (const [id, c] of Object.entries(CITATIONS)) {
   else if (urlKind(url) === '可疑') citeProblems.push(`出处表 ${id}：链接地址不在放行清单里：${url}`);
 }
 
-const DICT_MODULES = ['debris', 'fos', 'rainlab', 'weather', 'heat', 'terrain'];
+const DICT_MODULES = ['debris', 'fos', 'rainlab', 'weather', 'heat', 'terrain', 'compare', 'flow'];
 for (const name of DICT_MODULES) {
   const mod = await import(pathToFileURL(resolve(root, `src/modules/${name}.i18n.js`)));
   const zh = (mod.dict && mod.dict['zh-CN']) || {};

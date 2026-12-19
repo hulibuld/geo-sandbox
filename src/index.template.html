@@ -477,9 +477,9 @@ button { cursor: pointer; }
   overflow: hidden;
   background: linear-gradient(var(--viewport), var(--viewport-2));
 }
-#view3d, #view2d { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+#view3d, #view2d, #view-soft3d { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
 /* 3D 画布可聚焦（键盘操控相机）：焦点框画在画布内侧，不撑出主视区 */
-#view3d:focus-visible, #view2d:focus-visible, #time-axis-track:focus-visible { outline: 2px solid var(--btn-focus); outline-offset: -2px; }
+#view3d:focus-visible, #view2d:focus-visible, #view-soft3d:focus-visible, #time-axis-track:focus-visible { outline: 2px solid var(--btn-focus); outline-offset: -2px; }
 #time-axis-track:focus-visible { outline-offset: 2px; }
 .ctl-slider input[type="range"]:focus-visible { outline: 2px solid var(--btn-focus); outline-offset: 2px; }
 /* 塑造模式（且有 3D）：2D 俯视图缩成右下角的浮窗叠在 3D 视图上，笔刷在俯视图上改，3D 同步跟着变 */
@@ -666,6 +666,15 @@ html[data-labels="off"] #legend { display: none; }
   border-bottom: 4px solid transparent;
 }
 .panel-group.open .panel-section-mark { transform: rotate(90deg); }
+/* 分组标题行右侧带小按钮（如「显示」分组的恢复默认折叠）：标题占左列，按钮在右列，分组内容跨两列 */
+.panel-group.has-action { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 4px; }
+.panel-group.has-action > .panel-group-body { grid-column: 1 / -1; }
+.panel-section-action { margin: 16px 0 6px; padding: 2px 8px; font-size: 0.78rem; line-height: 1.4; white-space: nowrap; }
+/* 同条件基线对比的小表：四列（指标 / 基线 / 当前 / 差值），数值列右对齐 */
+.compare-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; margin: 4px 0; }
+.compare-table th, .compare-table td { text-align: left; padding: 3px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.compare-table td:not(:first-child), .compare-table th:not(:first-child) { text-align: right; white-space: nowrap; }
+.compare-table thead th { font-weight: 600; }
 .panel-subtitle { margin: 12px 0 2px; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .chip { flex: 1 1 auto; padding: 4px 8px; border-radius: 999px; }
@@ -806,7 +815,7 @@ html[data-labels="off"] #legend { display: none; }
   .chip:focus-visible, .scheme-btn:focus-visible, .set-opt:focus-visible, .panel-section:focus-visible,
   .panel-toggle:focus-visible, .ctl-select select:focus-visible, .ctl-input input:focus-visible,
   .ctl-checkbox input:focus-visible, .ctl-slider input[type="range"]:focus-visible,
-  #view3d:focus-visible, #view2d:focus-visible, #time-axis-track:focus-visible {
+  #view3d:focus-visible, #view2d:focus-visible, #view-soft3d:focus-visible, #time-axis-track:focus-visible {
     outline: 2px solid Highlight;
   }
   .btn.on, .tab.on, .subtab.on, .set-opt.on { border: 2px solid Highlight; }
@@ -904,6 +913,15 @@ html[data-labels="off"] #legend { display: none; }
 .guide-list { margin: 0 0 14px; padding-left: 1.4em; line-height: 1.7; }
 .guide-list li { margin: 2px 0; }
 #guide-close { width: 100%; padding: 8px 12px; }
+#formulas-close { width: 100%; padding: 8px 12px; }
+.formulas-card { width: min(760px, 100%); }
+.formulas-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; margin: 0 0 14px; }
+.formulas-subtitle { margin: 0 0 6px; font-size: 1rem; font-weight: 700; }
+.formulas-list { margin: 0; padding-left: 1.2em; line-height: 1.55; }
+.formulas-item { margin: 0 0 8px; }
+.formulas-ref { display: block; color: var(--hint-ink); font-size: 0.92rem; }
+.formulas-item a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.formulas-note { margin: 0; line-height: 1.6; }
 
 /* 底部导航与地貌选择条：只给窄屏（≤768px）用；中等宽度（769–1024px）只用顶栏下方的地貌弹层。桌面端不参与布局 */
 #bottom-nav, #terrain-sheet { display: none; }
@@ -952,6 +970,7 @@ html[data-labels="off"] #legend { display: none; }
   .subtab { flex: 0 0 auto; }
   #stage { grid-template-rows: minmax(0, 1fr) 150px; }
   #hint { padding: 4px 10px; font-size: 0.85rem; max-height: 4.6em; }
+  .formulas-grid { grid-template-columns: 1fr; }
   .hint-text { overflow-y: auto; }
   .hint-more { display: none; }
   #legend { font-size: 0.8rem; }
@@ -1069,6 +1088,7 @@ html[data-labels="off"] #legend { display: none; }
     <div id="top-right">
       <span id="fps" hidden></span>
       <button id="btn-labels" class="plain" type="button" aria-pressed="true">图上文字</button>
+      <button id="btn-formulas" class="plain" type="button" aria-haspopup="dialog" aria-controls="formulas">公式与出处</button>
       <button id="btn-guide" class="plain" type="button" aria-haspopup="dialog" aria-controls="guide">说明</button>
       <button id="btn-settings" class="plain" type="button" aria-expanded="false">设置</button>
     </div>
@@ -1078,6 +1098,7 @@ html[data-labels="off"] #legend { display: none; }
     <section id="viewport">
       <canvas id="view3d" role="application" tabindex="0" aria-label="3D 地形视图"></canvas>
       <canvas id="view2d" role="application" tabindex="0" aria-label="2D 俯视图" hidden></canvas>
+      <canvas id="view-soft3d" role="application" tabindex="0" aria-label="3D 地形视图（软件渲染）" hidden></canvas>
       <canvas id="compass" role="img" aria-label="方位指向"></canvas>
       <div id="legend" hidden></div>
       <div id="notice" role="status" aria-live="polite" hidden></div>
@@ -1085,9 +1106,9 @@ html[data-labels="off"] #legend { display: none; }
     <section id="profile">
       <div id="timebar">
         <button id="btn-time" class="btn" type="button" aria-pressed="true">继续</button>
-        <span id="time-now" class="lvl-key">08:00</span>
+        <span id="time-now" class="lvl-key">10:00</span>
         <div id="time-axis" role="group" aria-label="时间轴">
-          <div id="time-axis-track" role="slider" tabindex="0" aria-label="时间轴" aria-valuemin="0" aria-valuemax="24" aria-valuenow="8" aria-valuetext="08:00">
+          <div id="time-axis-track" role="slider" tabindex="0" aria-label="时间轴" aria-valuemin="0" aria-valuemax="24" aria-valuenow="10" aria-valuetext="10:00">
             <div id="time-axis-fill"></div>
             <div id="time-axis-mark"></div>
             <span class="time-tick" style="left: 0%">00</span>
@@ -1122,6 +1143,14 @@ html[data-labels="off"] #legend { display: none; }
     <p id="guide-what" class="guide-what"></p>
     <ol id="guide-list" class="guide-list"></ol>
     <button id="guide-close" class="btn lvl-action" type="button"></button>
+  </div>
+</div>
+<!-- 「公式与出处」弹层：只列 citations.js 已登记的文献；文字由外壳按当前语言写入 -->
+<div id="formulas" class="guide" role="dialog" aria-modal="true" aria-labelledby="formulas-title" hidden>
+  <div class="guide-card formulas-card">
+    <h2 id="formulas-title" class="guide-title"></h2>
+    <div id="formulas-body"></div>
+    <button id="formulas-close" class="btn lvl-action" type="button"></button>
   </div>
 </div>
 <script id="app-bundle">/*__BUNDLE__*/</script>

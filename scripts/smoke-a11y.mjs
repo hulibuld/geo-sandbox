@@ -150,6 +150,14 @@ check('色板：高程色带灰度明度单调递增（黑白色觉可读高低�
   }
 });
 
+check('软件 3D：接收 A–B 端点并沿地表投影画剖面线（含 A / B 端点标注）', () => {
+  const soft = read('src/shell/soft3d.js');
+  assert(/function setAB\(a, b\)/.test(soft), 'soft3d 缺 setAB');
+  assert(/grid\.sample\(x, z\)/.test(soft), 'soft3d 没有按地表高程采样 A–B 线');
+  assert(/endPt\(pts\[0\], 'A'\)/.test(soft) && /endPt\(pts\[pts\.length - 1\], 'B'\)/.test(soft), 'soft3d 缺 A / B 端点标注');
+  assert(/if \(soft3d\) soft3d\.setAB\(a, b\)/.test(shell), '外壳没有把 A–B 端点传给软件 3D');
+});
+
 check('色板：坡度 0° 偏冷（蓝 > 红）、45° 偏暖（红 > 蓝），避开红绿对置', () => {
   const gentle = slopeColor(0);
   const steep = slopeColor(45);

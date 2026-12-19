@@ -4,6 +4,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { CITATIONS } from '../src/modules/citations.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const TPL = readFileSync(resolve(here, '../src/index.template.html'), 'utf8');
@@ -564,7 +565,7 @@ check('模板：十三项（四个主标签 + 七个地貌按钮 + 随机再造 
   const right = document.getElementById('top-right');
   eq(top.children.map((c) => c.getAttribute('id') || c.tagName), ['H1', 'top-scroll', 'top-right'], '顶栏三段：标题 / 可滑动段 / 右侧固定段');
   eq(scroll.children.map((c) => c.getAttribute('id')), ['main-tabs', 'terrain-buttons', 'btn-terrain-menu', 'btn-random', 'btn-shape'], '可滑动段里依次是主标签、地貌按钮、「地貌」按钮（中等宽度才显示）、随机再造、地形塑造');
-  eq(right.children.map((c) => c.getAttribute('id')), ['fps', 'btn-labels', 'btn-guide', 'btn-settings'], '右侧固定段：帧率、图上文字、说明、设置');
+  eq(right.children.map((c) => c.getAttribute('id')), ['fps', 'btn-labels', 'btn-formulas', 'btn-guide', 'btn-settings'], '右侧固定段：帧率、图上文字、公式与出处、说明、设置');
   eq(parseVars('#topbar')['flex-wrap'], 'nowrap', '顶栏不换行，永远只有一行');
   eq(parseVars('#top-scroll')['overflow-x'], 'auto', '十三项所在的一段放不下时内部横向滑动');
   eq(parseVars('#top-scroll')['flex'], '1 1 auto', '这一段占掉标题与右侧固定段之外的全部宽度');
@@ -699,6 +700,24 @@ check('模板：首访引导卡（对话框）盖在整页上，顶栏有「说�
   assert(document.getElementById('guide-list') !== null && document.getElementById('guide-close') !== null, '有操作清单与关闭按钮');
   assert(document.getElementById('btn-guide') !== null, '顶栏有「说明」按钮');
   assert(css.includes('.guide {') && css.includes('.guide-card'), '引导卡有样式');
+});
+
+check('模板：「公式与出处」顶栏按钮与弹层（两栏网格，小屏改单列）', () => {
+  const f = document.getElementById('formulas');
+  assert(f !== null, '弹层在页面里');
+  eq(f.getAttribute('role'), 'dialog', '是对话框');
+  eq(f.getAttribute('aria-modal'), 'true', '是模态对话框');
+  eq(f.hidden, true, '模板里默认收起');
+  assert(f.parentNode === document.body, '弹层不在 #app 里（盖在整页上）');
+  assert(document.getElementById('formulas-title') !== null && document.getElementById('formulas-body') !== null, '有标题与内容容器');
+  assert(document.getElementById('formulas-close') !== null, '有独立关闭按钮');
+  const btn = document.getElementById('btn-formulas');
+  assert(btn !== null, '顶栏有「公式与出处」按钮');
+  eq(btn.getAttribute('aria-haspopup'), 'dialog', '按钮声明打开弹层');
+  eq(btn.getAttribute('aria-controls'), 'formulas', '按钮关联弹层');
+  assert(css.includes('.formulas-grid { display: grid; grid-template-columns: 1fr 1fr;'), '弹层内容两栏网格');
+  assert(css.includes('.formulas-grid { grid-template-columns: 1fr; }'), '小屏改成单列');
+  assert(css.includes('#formulas-close { width: 100%'), '关闭按钮样式与说明卡一致');
 });
 
 check('模板：3D / 2D 可交互画布与剖面 / 方位指向都有文本替代', () => {
@@ -1102,6 +1121,38 @@ function displayControls() {
   };
 }
 
+check('公式与出处：打开弹层只列 citations.js 登记文献（规范式 + 登记链接），关闭与 Esc 把焦点还给按钮', () => {
+  const f = document.getElementById('formulas');
+  const btn = document.getElementById('btn-formulas');
+  const close = document.getElementById('formulas-close');
+  const body = document.getElementById('formulas-body');
+  eq(btn.textContent, '公式与出处', '顶栏按钮文字');
+  btn.click();
+  eq(f.hidden, false, '点击打开弹层');
+  eq(document.getElementById('formulas-title').textContent, '公式与出处', '弹层标题');
+  eq(close.textContent, '关闭', '关闭按钮文字');
+  const entries = Object.values(CITATIONS);
+  const links = body.querySelectorAll('a');
+  eq(links.length, entries.length, '链接条数等于登记文献数');
+  eq(links.map((a) => a.getAttribute('href')), entries.map((c) => c.url), '链接地址用登记值');
+  eq(links.map((a) => a.textContent), entries.map((c) => c.title), '链接文字是登记的论文名称');
+  const text = body.textContent;
+  for (const c of entries) assert(text.includes(`${c.authors}（${c.year}）${c.journal}`), `有规范式：${c.authors}（${c.year}）${c.journal}`);
+  assert(text.includes('演示设定'), '右栏有静态说明');
+  assert(body.querySelectorAll('.formulas-col').length === 2, '两栏结构（文献登记 + 静态说明）');
+  assert(document.activeElement === close, '打开后焦点在关闭按钮');
+  fireWin('keydown', { key: 'Tab', shiftKey: false });
+  assert(document.activeElement === close, 'Tab 焦点留在弹层内');
+  fireWin('keydown', { key: 'Escape' });
+  eq(f.hidden, true, 'Esc 关闭');
+  assert(document.activeElement === btn, 'Esc 关闭后焦点还给顶栏按钮');
+  btn.click();
+  close.click();
+  eq(f.hidden, true, '关闭按钮关闭');
+  assert(document.activeElement === btn, '关闭按钮关闭后焦点回到顶栏按钮');
+  document._active = null;
+});
+
 check('外壳：地形按钮只渲染 inBar 不为 false 的类型，types() 里全部保留', () => {
   const ids = document.getElementById('terrain-buttons').children.map((b) => b.dataset.type);
   eq(ids, ['test-plane'], '顶栏地形按钮');
@@ -1187,16 +1238,21 @@ check('外壳：ctx 新增项（quality / water / view / blockBase），ctx.perf
   eq(ctx.blockBase(), grid.min - 60, 'ctx.blockBase() 是基底高程（米）');
 });
 
-check('外壳：WebGL 不可用时落在 2D', () => {
-  eq(state.ui.view, '2d', 'state.ui.view 降级到 2d');
-  eq(document.getElementById('view2d').hidden, false, '2D 画布可见');
-  eq(document.getElementById('view3d').hidden, true, '3D 画布隐藏');
-  eq(document.getElementById('notice').textContent, '当前环境不支持 3D，已切换 2D', '提示条');
+check('外壳：WebGL 不可用时 3D 走软件渲染兜底，不再强制降回 2D', () => {
+  eq(state.ui.view, '3d', 'state.ui.view 保持 3d');
+  eq(document.getElementById('view2d').hidden, true, '2D 画布隐藏');
+  eq(document.getElementById('view3d').hidden, true, 'WebGL 画布隐藏');
+  eq(document.getElementById('view-soft3d').hidden, false, '软件 3D 画布可见');
+  eq(
+    document.getElementById('notice').textContent,
+    '当前浏览器不支持 WebGL2，已改用软件 3D 渲染（Canvas 2D）：可拖动旋转、滚轮缩放，也可在设置里切到 2D',
+    '提示条',
+  );
 });
 
 // ---------------------------------------------------------------- 4. 面板折叠
-check('面板：分组默认收起，「显示」分组永远在最上面', () => {
-  eq(groupTitles(), ['显示', '演示分组'], '分组顺序');
+check('面板：分组默认收起；「显示」固定分组按 order 排在模块分组之后', () => {
+  eq(groupTitles(), ['演示分组', '同条件基线对比', '显示'], '分组顺序：模块分组 100 在前，基线对比 500 居中，「显示」900 沉底');
   for (const g of groups()) {
     const title = g.querySelector('.panel-section-text').textContent;
     eq(g.classList.contains('open'), false, `${title} 默认收起`);
@@ -1206,22 +1262,61 @@ check('面板：分组默认收起，「显示」分组永远在最上面', () =
   eq(enterCount, 1, '启动时进入模块一次');
 });
 
-check('面板：点标题展开 / 收起，展开状态按标题持久化', () => {
+check('面板：点标题展开 / 收起，展开状态按 v2 键持久化', () => {
   headOf(groupByTitle('演示分组')).click();
   let g = groupByTitle('演示分组');
   eq(g.classList.contains('open'), true, '点开后展开');
   eq(bodyOf(g).hidden, false, '内容可见');
   eq(headOf(g).getAttribute('aria-expanded'), 'true', 'aria-expanded');
-  eq(JSON.parse(storage.get('geo-sandbox.panel.open')), ['演示分组'], '展开状态写入 localStorage');
+  eq(JSON.parse(storage.get('geo-sandbox.panel.open.v2')), ['演示分组'], '展开状态写入 localStorage（v2 键）');
 
   headOf(g).click();
   eq(groupByTitle('演示分组').classList.contains('open'), false, '再点收起');
-  eq(JSON.parse(storage.get('geo-sandbox.panel.open')), [], '收起后从 localStorage 里去掉');
+  eq(JSON.parse(storage.get('geo-sandbox.panel.open.v2')), [], '收起后从 localStorage 里去掉');
 
   headOf(groupByTitle('演示分组')).click();
   const fresh = createPanel(new El('aside'));
   eq(fresh.section('演示分组').isOpen(), true, '新面板实例按标题记住展开状态');
   eq(fresh.section('别的分组').isOpen(), false, '没点过的分组仍然默认收起');
+});
+
+check('面板：order 排序、defaultOpen 默认展开、手动收起记住、resetOpenState 回到默认', () => {
+  for (const k of ['geo-sandbox.panel.open.v2', 'geo-sandbox.panel.collapsed']) storage.delete(k);
+  const fresh = createPanel(new El('aside'));
+  const pinnedSec = fresh.section('固定组', { pinned: true, key: 'pin' });
+  const mainSec = fresh.section('主参组', { key: 'main', defaultOpen: true });
+  const plainSec = fresh.section('普通组', { key: 'plain' });
+  const titles = () => fresh.el.querySelectorAll('.panel-group').map((g) => g.querySelector('.panel-section-text').textContent);
+  eq(titles(), ['主参组', '普通组', '固定组'], '按 order 排：普通组 100 在前，pinned 固定组 900 在后（同 order 按加入顺序）');
+  eq(mainSec.isOpen(), true, 'defaultOpen 的分组默认展开');
+  eq(plainSec.isOpen(), false, '普通分组默认收起');
+  eq(pinnedSec.isOpen(), false, '固定分组未写 defaultOpen 时默认收起');
+  headOf(mainSec.el).click();
+  eq(mainSec.isOpen(), false, '手动收起 defaultOpen 分组');
+  const again = createPanel(new El('aside'));
+  eq(again.section('主参组', { key: 'main', defaultOpen: true }).isOpen(), false, '手动收起后记住，不再被默认展开顶开');
+  fresh.clear();
+  eq(titles(), ['固定组'], 'clear() 后普通分组都被清掉，固定分组仍在');
+  const late = fresh.section('后加组', { key: 'late' });
+  eq(titles(), ['后加组', '固定组'], '新加入的普通组按 order 插在固定组之前');
+  eq(late.isOpen(), false, '后加组默认收起');
+  fresh.resetOpenState();
+  eq(JSON.parse(storage.get('geo-sandbox.panel.open.v2')), [], 'resetOpenState 清空展开集合');
+  // 新面板上验证恢复默认：defaultOpen 重新展开、手动收起记录被清掉
+  const fresh2 = createPanel(new El('aside'));
+  const m2 = fresh2.section('主参组', { key: 'main', defaultOpen: true });
+  m2.setOpen(false);
+  eq(JSON.parse(storage.get('geo-sandbox.panel.open.v2')), ['~main'], 'defaultOpen 分组手动收起以 ~key 记入 v2 存储');
+  fresh2.resetOpenState();
+  eq(m2.isOpen(), true, 'resetOpenState 后 defaultOpen 分组回到默认展开');
+  eq(JSON.parse(storage.get('geo-sandbox.panel.open.v2')), [], 'resetOpenState 后存储清空');
+  fresh2.section('显示', { pinned: true, key: 'display' }).headerAction({ label: '恢复默认折叠', ariaLabel: '恢复默认折叠', onClick: () => fresh2.resetOpenState() });
+  const action = fresh2.el.querySelector('.panel-section-action');
+  assert(action !== null, '固定分组标题行右侧有恢复默认折叠按钮');
+  eq(action.getAttribute('aria-label'), '恢复默认折叠', '按钮带可访问名称');
+  m2.setOpen(false);
+  action.click();
+  eq(m2.isOpen(), true, '点恢复默认折叠后各分组回到默认');
 });
 
 check('面板：setOpen 展开 / 收起分组，onOpenChange 跟着回调（入口按键靠它同步选中态）', () => {
@@ -1373,24 +1468,22 @@ check('设置：点设置后面板先收起、设置页再从右侧滑入；关�
   eq(panelEl.classList.contains('panel-collapsed'), false, '收尾恢复展开');
 });
 
-check('面板：clear() 只清模块分组，「显示」分组仍在最上面', () => {
+check('面板：clear() 只清模块分组，「显示」固定分组切模块后仍在', () => {
   shell.enter('demo2');
-  eq(groupTitles(), ['显示', '第二组'], '切模块后');
+  eq(groupTitles(), ['第二组', '同条件基线对比', '显示'], '切模块后：模块分组在前，固定基线对比与「显示」按 order 在后');
   ctx.panel.clear();
-  eq(groupTitles(), ['显示'], 'clear() 后只剩「显示」分组');
+  eq(groupTitles(), ['同条件基线对比', '显示'], 'clear() 后只剩两个固定分组');
   const g = groupByTitle('显示');
   assert(g !== null && g.parentNode === content, '「显示」分组仍在面板里');
   eq(g.querySelectorAll('select').length, 3, '「显示」分组的控件还在');
 });
 
-check('外壳：主操作条排在「显示」分组之上，模块调 clear() 清不掉它，切模块时清空', () => {
+check('外壳：主操作条排在模块分组之上，模块调 clear() 清不掉它，切模块时清空', () => {
   const bar = content.querySelector('.panel-actions');
   assert(bar !== null && bar.parentNode === content, '主操作条挂在面板内容里');
-  assert(content.children[0] === bar, '主操作条在面板内容最上面，排在「显示」分组之上');
-  // 模块自己没带下渗入口时，外壳在主操作条里补一个「下渗」（批判第二轮第 11 条）；这里先把它摘掉再数模块自己的按钮
-  eq(bar.querySelectorAll('button').map((b) => b.textContent), ['下渗'], '刚启动时主操作条里只有外壳补的「下渗」');
-  bar.textContent = '';
-  eq(bar.querySelectorAll('button').length, 0, '摘掉外壳补的按钮后主操作条是空的');
+  assert(content.children[0] === bar, '主操作条在面板内容最上面，排在所有分组之上');
+  // 演示模块不在下渗白名单里，外壳不再往主操作条里补「下渗」
+  eq(bar.querySelectorAll('button').map((b) => b.textContent), [], '演示模块不在白名单：主操作条里没有「下渗」');
   // 模块用 ctx.actions + panel.inSection 把主操作按钮挂进来
   ctx.panel.inSection({ el: bar, body: bar }, () => {
     ctx.panel.button({ label: '开始', primary: true, onClick() {} });
@@ -1403,8 +1496,8 @@ check('外壳：主操作条排在「显示」分组之上，模块调 clear() �
   eq(bar.querySelectorAll('button').length, 2, 'clear() 不清主操作条里的控件');
   shell.enter('demo');
   assert(content.children[0] === bar, '切模块后主操作条仍在最上面');
-  eq(bar.querySelectorAll('button').map((b) => b.textContent), ['下渗'], '切模块后外壳清空了上一模块的主操作，只补上「下渗」');
-  eq(groupTitles(), ['显示', '演示分组'], '切模块后分组照常');
+  eq(bar.querySelectorAll('button').map((b) => b.textContent), [], '切模块后外壳清空了上一模块的主操作，演示模块不再补「下渗」');
+  eq(groupTitles(), ['演示分组', '同条件基线对比', '显示'], '切模块后分组照常：模块分组在前，基线对比与「显示」在后');
 });
 
 check('面板整体收起：主操作条浮到画布上，提示条出现「展开参数面板」按钮；展开后各回原位', () => {
@@ -1420,7 +1513,7 @@ check('面板整体收起：主操作条浮到画布上，提示条出现「展�
   ctx.panel.inSection({ el: bar, body: bar }, () => {
     ctx.panel.button({ label: '开始', onClick() {} });
   });
-  eq(bar.querySelectorAll('button').map((b) => b.textContent), ['下渗', '开始'], '主操作条里有外壳补的「下渗」和模块挂的「开始」');
+  eq(bar.querySelectorAll('button').map((b) => b.textContent), ['开始'], '主操作条里有模块挂的「开始」（演示模块不在下渗白名单）');
   eq(bar.querySelectorAll('button').every((b) => b.classList.contains('btn')), true, '主操作按钮走控件基座');
   assert(bar.parentNode === content, '面板展开时主操作条在面板内容里');
   eq(hintMore.hidden, true, '面板展开时提示条没有展开按钮');
@@ -1470,7 +1563,7 @@ check('「显示」分组：控件齐全且默认收起', () => {
   eq(c.checkboxes.map((x) => x.checked), [false, false, false, false, false, true, false, false], '只有 2D 晕渲默认勾选（昼夜流转默认关闭，手动光照方位默认不勾）');
   eq(c.checkboxes.map((x) => x.parentNode.textContent).join('|'), '线框|线框透视|自动环绕|泛光|公里格网|2D 晕渲|昼夜流转|手动光照方位', '复选框文字');
   for (const x of c.checkboxes) assert(groupOf(x) === c.group, `${x.parentNode.textContent} 属于「显示」分组`);
-  eq(content.querySelectorAll('input').filter((i) => i.type === 'checkbox').length, 8, '面板里的复选框都在「显示」分组里');
+  eq(content.querySelectorAll('input').filter((i) => i.type === 'checkbox').length, 9, '面板里的复选框：显示分组 8 个 + 基线对比分组的锁定 1 个');
   eq(
     c.ranges.map((r) => [r.min, r.max, r.step, r.value]),
     [
@@ -1478,7 +1571,7 @@ check('「显示」分组：控件齐全且默认收起', () => {
       ['0.2', '2', '0.05', '1'],
       ['0', '1', '0.01', '0.3'],
       ['0', '1', '0.01', '0'],
-      ['0', '24', '0.25', '8'],
+      ['0', '24', '0.25', '10'],
     ],
     '五个滑块的范围与当前值（光照方位显示此刻跟着时间轴走的方位）',
   );
@@ -1487,7 +1580,11 @@ check('「显示」分组：控件齐全且默认收起', () => {
   assert(/^\d{2}:\d{2}$/.test(c.body.querySelectorAll('.ctl-value')[4].textContent), '时刻按钟点显示');
   eq(c.body.querySelectorAll('.ctl-value')[0].textContent, `跟随时间轴 ${Math.round(skyState(shell.sky().hour).light.azDeg)}°`, '光照方位写着「跟随时间轴」与此刻的方位');
   eq(c.body.querySelectorAll('.ctl-value')[5].textContent, `地表${skyState(shell.sky().hour).hemi.k.toFixed(2)} · 太阳${skyState(shell.sky().hour).light.level.toFixed(2)} · 散射${skyState(shell.sky().hour).scatter.strength.toFixed(2)}`, '三项联动读数按当前时刻写出');
-  eq(c.buttons.map((b) => b.textContent).join('|'), '导出截图|复位视角|保存|导出方案库|导入方案库|复制分享链接', '六个按钮（方案库后面是导出 / 导入 / 分享链接）');
+  eq(
+    c.buttons.map((b) => b.textContent).join('|'),
+    '导出截图|保存|导出方案库|导入方案库|复制分享链接|保存工程文件(.json)|打开工程文件|导出世界 JSON|导出高度图 PNG|导出等高线 SVG|导出高度图元信息|导入世界 JSON|复位视角',
+    '十三个按钮（导出截图、方案库、工程文件、世界源导出导入在前，复位视角在显示项后）',
+  );
   eq(c.textInputs.length, 1, '方案名输入框');
   eq(c.textInputs[0].placeholder, '给当前方案起个名字', '方案名占位文字');
   eq(c.body.querySelector('.panel-subtitle').textContent, '收藏与方案库', '方案库小标题');
@@ -1592,8 +1689,8 @@ check('「显示」分组：昼夜流转、时刻与手动光照方位写进外�
   const c = displayControls();
   eq(shell.sky().cycle, false, '昼夜流转默认关闭');
   eq(shell.sky().follow, true, '光照默认跟着日月走');
-  // 首屏时刻：上午 8 时起；流转默认关着，时刻停在 8 时，要用户手动打开才往前走
-  assert(SKY.START_HOUR === 8, `首屏时刻常量：${SKY.START_HOUR}`);
+  // 首屏时刻：上午 10 时起；流转默认关着，时刻停在 10 时，要用户手动打开才往前走
+  assert(SKY.START_HOUR === 10, `首屏时刻常量：${SKY.START_HOUR}`);
   eq(shell.sky().hour, SKY.START_HOUR, '流转关着时时刻停在首屏时刻');
   // 手动打开昼夜流转：时刻按 0.2 时/秒往前走，走到这里不会超过「已过时间 × 0.2」
   c.checkboxes[6].checked = true;
@@ -1602,7 +1699,7 @@ check('「显示」分组：昼夜流转、时刻与手动光照方位写进外�
   flush(3);
   const h0 = shell.sky().hour;
   const hMax = SKY.START_HOUR + (performance.now() / 1000) * SKY.HOURS_PER_SEC + 0.25;
-  assert(h0 >= SKY.START_HOUR && h0 <= hMax, `从上午 8 时开始往前走：${h0}（上限 ${hMax}）`);
+  assert(h0 >= SKY.START_HOUR && h0 <= hMax, `从上午 10 时开始往前走：${h0}（上限 ${hMax}）`);
   c.ranges[4].value = '13.5';
   c.ranges[4].fire('input');
   eq(shell.sky().hour, 13.5, '拖时刻滑块写进天空状态');
@@ -1808,7 +1905,7 @@ check('state.view 变化不触发栅格重建；state.terrain 几何键变化才
 // ---------------------------------------------------------------- 7. 设置页与外壳联动
 check('设置：画质两档切换后 ctx.quality 与叠加层画质档跟着变，模块重进', () => {
   shell.enter('demo');
-  eq(groupTitles(), ['显示', '演示分组'], '回到演示模块');
+  eq(groupTitles(), ['演示分组', '同条件基线对比', '显示'], '回到演示模块');
   openSettings();
   eq(settingsRows(settingsEl).length, 8, '设置页八行');
   const before = enterCount;
@@ -1823,8 +1920,8 @@ check('设置：画质两档切换后 ctx.quality 与叠加层画质档跟着变
 
 check('设置：视图与帧率显示', () => {
   choose('view', '3d');
-  eq(state.ui.view, '2d', '拿不到 WebGL 时选 3D 仍停在 2D');
-  eq(selectedOpt(settingsEl, 'view').textContent, '2D', '设置页如实显示 2D');
+  eq(state.ui.view, '3d', '拿不到 WebGL 时选 3D 走软件渲染');
+  eq(selectedOpt(settingsEl, 'view').textContent, '3D', '设置页如实显示 3D');
   eq(document.getElementById('fps').hidden, true, '帧率读数默认隐藏');
   choose('fps', 'on');
   eq(document.getElementById('fps').hidden, false, '选显示后帧率读数出现');
@@ -1836,18 +1933,23 @@ check('设置：语言切换后「显示」分组保留并换成新语言', () =
   headOf(groupByTitle('显示')).click(); // 先收起，验证展开状态按固定键记住
   eq(groupByTitle('显示').classList.contains('open'), false, '收起');
   choose('locale', 'en-US');
-  eq(groupTitles(), ['Display', '演示分组'], '切语言后「显示」分组仍在最上面');
+  eq(document.getElementById('btn-formulas').textContent, 'Formulas and sources', '「公式与出处」按钮换成英文');
+  eq(document.getElementById('formulas-title').textContent, 'Formulas and sources', '弹层标题换成英文');
+  eq(document.getElementById('formulas-close').textContent, 'Close', '弹层关闭按钮换成英文');
+  eq(groupTitles(), ['演示分组', 'Baseline comparison', 'Display'], '切语言后「显示」分组仍在面板里并排在模块分组之后，基线对比分组也换成英文');
   const g = groupByTitle('Display');
   eq(g.classList.contains('open'), false, '收起状态没丢');
   eq(
     g.querySelectorAll('.ctl-button').map((r) => r.querySelector('button').textContent).join('|'),
-    'Export image|Reset view|Save|Export schemes|Import schemes|Copy share link',
-    '按钮文字换成英文（方案库后面多出导出 / 导入 / 分享链接三个按钮）',
+    'Export image|Save|Export schemes|Import schemes|Copy share link|Save project file (.json)|Open project file|Export world JSON|Export heightmap PNG|Export contours SVG|Export heightmap metadata|Import world JSON|Reset view',
+    '按钮文字换成英文（导出截图、方案库、工程文件、世界源四簇在前，复位视角在显示项后）',
   );
   headOf(g).click();
   eq(groupByTitle('Display').classList.contains('open'), true, '点开');
   choose('locale', 'zh-CN');
-  eq(groupTitles(), ['显示', '演示分组'], '切回简体');
+  eq(document.getElementById('btn-formulas').textContent, '公式与出处', '「公式与出处」按钮切回简体');
+  eq(document.getElementById('formulas-title').textContent, '公式与出处', '弹层标题切回简体');
+  eq(groupTitles(), ['演示分组', '同条件基线对比', '显示'], '切回简体');
   eq(groupByTitle('显示').classList.contains('open'), true, '展开状态跨语言保持');
   closeSettings();
 });
@@ -1856,7 +1958,7 @@ check('设置：语言切换后「显示」分组保留并换成新语言', () =
 check('方案库：保存 / 列表 / 调出 / 删除，序列化后 state 与设置都能还原', () => {
   const c = displayControls();
   const nameInput = c.textInputs[0];
-  const saveBtn = c.buttons[2];
+  const saveBtn = c.buttons[1];
 
   eq(c.list().textContent, '还没有保存的方案', '空列表提示');
 
@@ -1871,7 +1973,7 @@ check('方案库：保存 / 列表 / 调出 / 删除，序列化后 state 与设
   eq(list[0].name, '方案一', '方案名');
   assert(typeof list[0].savedAt === 'number' && list[0].savedAt > 0, 'savedAt 是时间戳');
   eq(list[0].state, snapshot, '存档的 state 是当前 state 的深拷贝');
-  eq(list[0].settings, { locale: 'zh-CN', appearance: 'system', colorblind: 'on', fontSize: 'medium', quality: 'default', view: '2d', fps: 'off', projection: 'off' }, '存档的八项设置');
+  eq(list[0].settings, { locale: 'zh-CN', appearance: 'system', colorblind: 'on', fontSize: 'medium', quality: 'default', view: '3d', fps: 'off', projection: 'off' }, '存档的八项设置');
   eq(nameInput.value, '', '保存后清空输入框');
   eq(c.rows().length, 1, '列表里一条');
   eq(c.rows()[0].querySelector('.scheme-name').textContent, '方案一', '列表项名字');
@@ -1905,7 +2007,7 @@ check('方案库：保存 / 列表 / 调出 / 删除，序列化后 state 与设
 check('方案库：同名保存覆盖，空名字用时间戳顶上', () => {
   const c = displayControls();
   const nameInput = c.textInputs[0];
-  const saveBtn = c.buttons[2];
+  const saveBtn = c.buttons[1];
   nameInput.value = '同名';
   saveBtn.click();
   nameInput.value = '同名';
@@ -2010,10 +2112,10 @@ check('方案库：整份导出成 JSON 文件、导入回方案库；不是本�
 }
 
 // ---------------------------------------------------------------- 9. 视图应用
-check('视图：resolveView 纯函数——显示哪个视口由设置项决定，WebGL 不可用时降级 2D', () => {
+check('视图：resolveView 纯函数——显示哪个视口由设置项决定，没有 WebGL2 时 3D 走软件兜底', () => {
   eq(resolveView('3d', true), '3d', 'WebGL 可用 + 设置 3D');
   eq(resolveView('2d', true), '2d', 'WebGL 可用 + 设置 2D');
-  eq(resolveView('3d', false), '2d', 'WebGL 不可用时降级');
+  eq(resolveView('3d', false), '3d', 'WebGL 不可用时 3D 走软件渲染兜底');
   eq(resolveView('2d', false), '2d', 'WebGL 不可用 + 设置 2D');
   eq(resolveView(undefined, true), '3d', '设置值缺失时按 3D');
 });
@@ -2051,7 +2153,7 @@ check('视图：重绘 / 重进模块 / 切地形 / 切画质 / 切主题之后�
   // 签名变没变才写，见下面「视图：签名没变时这几帧不写 DOM」那一项
   openSettings();
   choose('view', '3d');
-  eq(shown(), want(), '拿不到 WebGL 时选 3D 也按设置降级到 2D');
+  eq(shown(), want(), '拿不到 WebGL 时选 3D 走软件渲染，仍按设置显示 3D');
   closeSettings();
   settle('收尾');
 });
@@ -2114,7 +2216,8 @@ check('视图：签名没变时这几帧不写 DOM；大画布挂载 / 摘掉（
   ctx.stage.clear();
   flush(1);
   assert(writes > afterMount, '摘掉大画布后又写了 DOM');
-  eq(document.getElementById('view2d').hidden, false, '摘掉后 2D 画布按设置显示');
+  eq(document.getElementById('view2d').hidden, true, '摘掉后按设置显示 3D（软件画布可见）');
+  eq(document.getElementById('view-soft3d').hidden, false, '摘掉后软件 3D 画布可见');
   stopCounting();
 });
 
@@ -2687,14 +2790,25 @@ check('主操作条：模块没带下渗入口时外壳补一个「下渗」，�
       c.panel.button({ label: '下渗', onClick() {} }); // 模块自带下渗入口
     },
   });
+  // 白名单里的模块（这里用 id=fos 的演示模块）自己没带下渗入口时，外壳才补「下渗」
+  registerModule({
+    id: 'fos',
+    group: 'terrain',
+    name: '下渗白名单演示',
+    onEnter(c) {
+      c.panel.section('演示分组');
+    },
+  });
 
   const bar = content.querySelector('.panel-actions');
   const labels = () => bar.querySelectorAll('button').map((b) => b.textContent);
 
   ctx.rebuildTerrain(); // 结束上一段可能留下的过渡
   terrain.setType('test-bowl');
-  shell.enter('demo'); // 这个模块自己没带下渗入口
-  eq(labels(), ['下渗'], '模块没带下渗入口：主操作条里是外壳补的「下渗」');
+  shell.enter('demo'); // 演示模块不在白名单：不补「下渗」
+  eq(labels(), [], '不在下渗白名单的模块：主操作条里没有「下渗」');
+  shell.enter('fos'); // 白名单模块自己没带下渗入口
+  eq(labels(), ['下渗'], '白名单模块没带下渗入口：主操作条里是外壳补的「下渗」');
 
   // 先让洼地里积上水
   ctx.water.addRain(ctx.grid, 0.5);

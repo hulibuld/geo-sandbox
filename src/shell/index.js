@@ -25,6 +25,7 @@ import { createPanel, makeCanvasHandle, PANEL_ANIM_MS } from './panel.js';
 import { createGlobalSection } from './panel-global.js';
 import { createViewport3D } from './viewport3d.js';
 import { createView2D } from './view2d.js';
+import { createSoft3D } from './soft3d.js';
 import { createProfile, filterLegendLabels, layoutProfile, profilePlotRect, nearestSampleIndex, fmtRead } from './profile.js';
 import { createCompass } from './compass.js';
 import { createOverlays } from './overlays.js';
@@ -37,6 +38,8 @@ import { syncRainSound, rainSoundState } from './rainSound.js';
 import * as water from '../water.js';
 import { POND_TICK_MS, INFILTRATE_STEP, INFILTRATE_TICK_MS, rainDepthPerTick } from '../modules/weather.core.js';
 import { SHAPE, brushMean, shapeAmount, shapeStamp } from '../modules/terrain.core.js';
+import { resampleTiles } from '../modules/tiles.core.js';
+import { CITATIONS } from '../modules/citations.js';
 
 // 剖面那套文字排布（量字、碰撞检测、放不下丢弃）对外也开放：后续分块里的模块（热岛剖面、阈值图）经外壳共用这一份，
 // 不在各自的分块里重复打包 profile.js。
@@ -47,6 +50,10 @@ const LEGEND_LABEL_PX = 11; // 图例刻度标签字号（与模板里 .legend-l
 const MORPH_MS = 600; // 切换地形时高程插值过渡的时长
 const MORPH_GEOM_MS = 300; // 同地貌的几何变化（随机再造）的高程插值过渡时长：更短，不动相机
 const MONO_RGB = [(MONO_COLOR >> 16) & 255, (MONO_COLOR >> 8) & 255, MONO_COLOR & 255]; // 单色着色的 sRGB 值，2D 底图与 3D 用同一个颜色
+// 「下渗」主操作只给确有积水 / 下渗的模块补：地形实验室（地貌 id 为 terrain-lab）、气象、边坡、泥石流；热岛与降雨阈值实验室不在内
+const INFILTRATE_ALLOW = new Set(['terrain-lab', 'weather', 'fos', 'debris']);
+// 模块自带的叠加图层名：切模块时统一清掉，避免上一模块的着色残留
+const MODULE_FIELDS = ['heat', 'weather', 'debris', 'fos', 'flow', 'flowDepth', 'terrace'];
 
 // 取词；词典里没有这个键时用 fallback（外壳不认识的 id 不会撞上外壳自己的键）
 function tr(key, fallback) {
@@ -55,9 +62,8 @@ function tr(key, fallback) {
 }
 
 // resolveView：当前设置 → 应该显示哪个视口。纯函数，自测直接断言。
-// setting 是设置项 view 的值（'3d' / '2d'）；拿不到 WebGL 时一律 2D。
+// setting 是设置项 view 的值（'3d' / '2d'）；拿不到 WebGL2 时 3D 走 Canvas 2D 软件渲染兜底，不再强制降回 2D。
 export function resolveView(setting, webglOk) {
-  if (!webglOk) return '2d';
   return setting === '2d' ? '2d' : '3d';
 }
 
@@ -91,6 +97,7 @@ export function mountShell(root) {
   const viewportEl = $('#viewport');
   const view3dEl = $('#view3d');
   const view2dEl = $('#view2d');
+  const viewSoftEl = $('#view-soft3d');
   const legendEl = $('#legend');
   const noticeEl = $('#notice');
   const profileCanvas = $('#profile-canvas');
@@ -121,6 +128,12 @@ export function mountShell(root) {
   const guideListEl = document.getElementById('guide-list');
   const guideCloseBtn = document.getElementById('guide-close');
   const guideBtn = $('#btn-guide');
+  // 「公式与出处」弹层：只列 citations.js 已登记的文献，不改各模块说明文案
+  const formulasEl = document.getElementById('formulas');
+  const formulasTitleEl = document.getElementById('formulas-title');
+  const formulasBodyEl = document.getElementById('formulas-body');
+  const formulasCloseBtn = document.getElementById('formulas-close');
+  const formulasBtn = $('#btn-formulas');
 
   // ------------------------------------------------------------ 设置与主题取值
   const settings = createSettings({
@@ -186,6 +199,8 @@ export function mountShell(root) {
     // 相机拖动 / 旋转 / 缩放期间：3D 的标注文字先收起，停手后恢复（A/B 字母由 viewport3d 自己管）
     onInteract: (on) => overlays.setInteracting(on),
   });
+  // 软件 3D 兜底：没有 WebGL2 时用 Canvas 2D 画斜视地形，保证老旧浏览器与无 GPU 的自动化浏览器也能看 3D
+  const soft3d = viewSoftEl ? createSoft3D(viewSoftEl) : null;
   const v2 = createView2D(view2dEl, {
     theme,
     onAB: (a, b) => setState({ ui: { ab: { a, b } } }),
@@ -276,27 +291,82 @@ export function mountShell(root) {
 
   guideCloseBtn.addEventListener('click', closeGuide);
   guideBtn.addEventListener('click', () => (guideEl.hidden ? openGuide() : closeGuide()));
+
+  // 「公式与出处」弹层：两栏，左栏只列 citations.js 已登记的文献（规范式 + 论文名称链接），右栏是静态说明
+  function renderFormulasText() {
+    formulasTitleEl.textContent = t('formulas.title');
+    formulasCloseBtn.textContent = t('formulas.close');
+    formulasBtn.textContent = t('btn.formulas');
+    formulasBodyEl.textContent = '';
+    const grid = document.createElement('div');
+    grid.className = 'formulas-grid';
+    const left = document.createElement('section');
+    left.className = 'formulas-col';
+    const listTitle = document.createElement('h3');
+    listTitle.className = 'formulas-subtitle';
+    listTitle.textContent = t('formulas.listTitle');
+    left.appendChild(listTitle);
+    const list = document.createElement('ul');
+    list.className = 'formulas-list';
+    for (const c of Object.values(CITATIONS)) {
+      const li = document.createElement('li');
+      li.className = 'formulas-item';
+      const ref = document.createElement('span');
+      ref.className = 'formulas-ref';
+      ref.textContent = `${c.authors}（${c.year}）${c.journal}`;
+      const link = document.createElement('a');
+      link.setAttribute('href', c.url);
+      link.setAttribute('target', '_blank');
+      link.setAttribute('rel', 'noopener');
+      link.textContent = c.title;
+      li.appendChild(ref);
+      li.appendChild(link);
+      list.appendChild(li);
+    }
+    left.appendChild(list);
+    const right = document.createElement('section');
+    right.className = 'formulas-col';
+    const noteTitle = document.createElement('h3');
+    noteTitle.className = 'formulas-subtitle';
+    noteTitle.textContent = t('formulas.noteTitle');
+    const note = document.createElement('p');
+    note.className = 'formulas-note';
+    note.textContent = t('formulas.note');
+    right.appendChild(noteTitle);
+    right.appendChild(note);
+    grid.appendChild(left);
+    grid.appendChild(right);
+    formulasBodyEl.appendChild(grid);
+  }
+
+  function openFormulas() {
+    formulasEl.hidden = false;
+    if (typeof formulasCloseBtn.focus === 'function') formulasCloseBtn.focus();
+  }
+
+  function closeFormulas() {
+    if (formulasEl.hidden) return;
+    formulasEl.hidden = true;
+    if (typeof formulasBtn.focus === 'function') formulasBtn.focus();
+  }
+
+  formulasCloseBtn.addEventListener('click', closeFormulas);
+  formulasBtn.addEventListener('click', () => (formulasEl.hidden ? openFormulas() : closeFormulas()));
   // 一键关 / 开图上所有文字：模块面板与分享链接、方案库共用同一个状态键
   labelsBtn.addEventListener('click', () => setState({ view: { labels: !(state.view.labels !== false) } }));
 
   // 焦点陷阱：对话框开着时 Tab / Shift+Tab 只在卡内可聚焦的元素之间循环，焦点跑不到遮罩后面；
   // 焦点此刻不在卡内（被别的操作挪走了）时，Tab 先把它拉回卡里。
   const GUIDE_FOCUSABLE = ['button', 'a[href]', 'input', 'select', 'textarea', '[tabindex]'];
-  function guideFocusables() {
+  function dialogFocusables(dialogEl) {
     const out = [];
     for (const sel of GUIDE_FOCUSABLE) {
-      for (const el of guideEl.querySelectorAll(sel)) if (!el.disabled && !el.hidden) out.push(el);
+      for (const el of dialogEl.querySelectorAll(sel)) if (!el.disabled && !el.hidden) out.push(el);
     }
     return out;
   }
-  window.addEventListener('keydown', (e) => {
-    if (!e || guideEl.hidden) return;
-    if (e.key === 'Escape') {
-      closeGuide();
-      return;
-    }
-    if (e.key !== 'Tab') return;
-    const items = guideFocusables();
+  function trapTab(e, dialogEl) {
+    const items = dialogFocusables(dialogEl);
     if (!items.length) {
       e.preventDefault();
       return;
@@ -309,6 +379,24 @@ export function mountShell(root) {
     if (!next) return; // 卡内还有下一个可聚焦元素：交给浏览器自己走
     e.preventDefault();
     if (typeof next.focus === 'function') next.focus();
+  }
+  window.addEventListener('keydown', (e) => {
+    if (!e || guideEl.hidden) return;
+    if (e.key === 'Escape') {
+      closeGuide();
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    trapTab(e, guideEl);
+  });
+  window.addEventListener('keydown', (e) => {
+    if (!e || formulasEl.hidden) return;
+    if (e.key === 'Escape') {
+      closeFormulas();
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    trapTab(e, formulasEl);
   });
 
   const flags = { terrain: true, ve: false, colors: true, contours: true, ab: true, legend: true, v2: true };
@@ -391,6 +479,23 @@ export function mountShell(root) {
     syncTimebar();
     syncRunning(); // 昼夜流转开着：时间轴按键换成「运行中」
   }
+  let activeId = ''; // 当前模块 id（同条件基线对比的分组需要读它）
+  let tilesTerrainType = state.terrain.type; // 上次同步手涂瓦片时的地貌类型（用于判断保留还是重采样）
+
+  // 手涂覆被瓦片跟随栅格变化：N 相同且地貌类型相同 → 保留涂改与历史；否则按最近邻重采样（历史由热岛侧清空）
+  function syncTilesToGrid(grid) {
+    if (!grid) return;
+    const type = state.terrain.type;
+    const cur = state.tiles;
+    if (!cur || !cur.codes) {
+      tilesTerrainType = type;
+      return;
+    }
+    if (cur.N === grid.N && tilesTerrainType === type && cur.version === 1) return;
+    const next = cur.N === grid.N ? { version: 1, N: grid.N, codes: new Uint8Array(cur.codes) } : resampleTiles(cur, grid.N);
+    tilesTerrainType = type;
+    setState({ tiles: next });
+  }
   const globalSection = createGlobalSection({
     panel,
     state,
@@ -401,6 +506,8 @@ export function mountShell(root) {
     sky,
     onSky,
     onHint: (text) => hint.set(text),
+    getModule: () => activeId,
+    getGrid: () => terrain.grid(),
   });
 
   // ------------------------------------------------------------ 剖面区的时间轴
@@ -729,7 +836,20 @@ export function mountShell(root) {
     return false;
   }
 
+  // 摘掉外壳补的「下渗」按钮（连同它所在的 .ctl 行）
+  function removeInfiltrateAction() {
+    if (!infiltrateBtn) return;
+    const row = infiltrateBtn.parentNode;
+    infiltrateBtn.remove();
+    if (row && row.parentNode && row.classList && row.classList.contains('ctl-button') && row.querySelectorAll('button').length === 0) row.remove();
+    infiltrateBtn = null;
+  }
+
   function syncInfiltrateAction() {
+    if (!INFILTRATE_ALLOW.has(activeId)) {
+      removeInfiltrateAction();
+      return;
+    }
     if (panelHasInfiltrate()) return;
     panel.inSection({ el: actionsEl, body: actionsEl }, () => {
       infiltrateBtn = panel.button({ label: t('pond.infiltrate'), onClick: startPondInfiltrate });
@@ -786,6 +906,7 @@ export function mountShell(root) {
       const grid = terrain.rebuild();
       syncLandformScale(grid);
       initWaterFor(grid, true);
+      syncTilesToGrid(grid);
       flushPondingNotice();
       flags.terrain = true;
       return grid;
@@ -954,6 +1075,7 @@ export function mountShell(root) {
     }
     v3.setColors(colorBuf);
     v2.setBase(colorBuf);
+    if (soft3d) soft3d.setColors(colorBuf);
   }
 
   // ------------------------------------------------------------ 等高线（2D / 3D 共用同一批线段）
@@ -987,6 +1109,7 @@ export function mountShell(root) {
     const { a, b } = state.ui.ab;
     v3.setAB(a, b);
     v2.setAB(a, b);
+    if (soft3d) soft3d.setAB(a, b);
     const spec = terrain.spec();
     const datum = spec && Number.isFinite(spec.datumM) ? spec.datumM : 0; // 剖面纵轴按基准换算
     if (grid && !profileEl.hidden) profile.setLine(sampleLine(grid, a, b), state.terrain.ve, datum); // 剖面区收起时不用采样
@@ -1121,12 +1244,13 @@ export function mountShell(root) {
     const fill = (text) => text.replace('{landform}', name).replace('{min}', min).replace('{max}', max).replace('{interval}', interval);
     view3dEl.setAttribute('aria-label', fill(t('aria.view3d')));
     view2dEl.setAttribute('aria-label', fill(t('aria.view2d')));
+    if (viewSoftEl) viewSoftEl.setAttribute('aria-label', fill(t('aria.viewsoft3d')));
     profileCanvas.setAttribute('aria-label', t('aria.profile'));
     compassCanvas.setAttribute('aria-label', t('aria.compass'));
   }
 
   // ------------------------------------------------------------ 视图切换
-  // 实际显示的视口只由设置项 view 决定；WebGL 不可用时一律 2D
+  // 实际显示的视口只由设置项 view 决定；拿不到 WebGL2 时用软件 3D 兜底，不强制降回 2D
   function viewIs2D() {
     return resolveView(settings.state.view, v3.ok) === '2d';
   }
@@ -1135,33 +1259,39 @@ export function mountShell(root) {
   let shownViewSig = ''; // 上一次写进 DOM 的视图签名（视图 / 塑造浮窗 / 大画布 / WebGL 可用性）；签名没变就不再写 DOM
 
   function applyView() {
-    const want = resolveView(settings.state.view, v3.ok);
+    // 塑造模式需要在 2D 俯视图上落笔：没有 WebGL 时塑造期间也停在 2D
+    const want = shaping.on && !v3.ok ? '2d' : resolveView(settings.state.view, v3.ok);
     const covered = stage.isActive(); // 大画布挂载期间 3D / 2D 画布保持隐藏
     // 塑造模式（且有 3D）：3D 铺满主视区，2D 俯视图缩成右下角浮窗，笔刷在俯视图上改，3D 同步跟着变
     const inset = shaping.on && v3.ok && !covered;
+    const soft = !v3.ok && want === '3d' && !inset && !covered;
     // 每帧都会走到这里：只有签名变了才写一次类名、隐藏属性与提示区文字，3D 模式下不再每帧动 DOM
     const sig = `${want}|${inset ? 1 : 0}|${covered ? 1 : 0}|${v3.ok ? 1 : 0}`;
     if (sig !== shownViewSig) {
       shownViewSig = sig;
       viewportEl.classList.toggle('shaping', inset);
-      view3dEl.hidden = covered || (!inset && want === '2d');
+      view3dEl.hidden = covered || !v3.ok || (!inset && want === '2d');
+      if (viewSoftEl) viewSoftEl.hidden = !soft;
       view2dEl.hidden = covered || (!inset && want !== '2d');
       compassCanvas.hidden = view3dEl.hidden; // 方位指向跟着 3D 画布走：3D 不显示时收起
-      noticeEl.hidden = v3.ok;
+      noticeEl.hidden = v3.ok || want !== '3d';
       noticeEl.textContent = v3.ok ? '' : t('notice.noWebgl');
       syncCanvasText(); // 显示的视图换了：画布的文字说明跟着换
     }
-    const key = inset ? 'inset' : want;
+    const key = inset ? 'inset' : soft ? 'soft' : want;
     if (key !== shownView) {
       shownView = key;
       if (want === '2d' || inset) {
         v2.resize();
         v2.draw(performance.now() / 1000);
+      } else if (soft && soft3d) {
+        soft3d.resize();
+        soft3d.render();
       } else {
         v3.resize();
       }
       // 切换时让新显示的那一块淡入一次（样式见模板里的 view-enter）；先摘再强制重排，保证每次切换都重新触发
-      const el = inset || want === '2d' ? view2dEl : view3dEl;
+      const el = soft && viewSoftEl ? viewSoftEl : inset || want === '2d' ? view2dEl : view3dEl;
       el.classList.remove('view-enter');
       void el.offsetWidth;
       el.classList.add('view-enter');
@@ -1191,7 +1321,6 @@ export function mountShell(root) {
   }
 
   // ------------------------------------------------------------ 主 tab / 子 tab
-  let activeId = '';
 
   // 某个分组下的模块：已登记的在前，尚未登记的占位项在后（按登记顺序）。
   // 占位项在登记之前先按它自己的名字显示，登记完成后换成模块自己的名字。
@@ -1329,11 +1458,13 @@ export function mountShell(root) {
     }
     activeId = next.id;
     panel.clear(); // 清掉上一个模块的面板内容（主操作条由包好的 clear 补回最上面）
+    removeInfiltrateAction(); // 上一个模块的「下渗」按钮不留到这一个模块
     actionsEl.textContent = ''; // 上一个模块的主操作
     stopPondInfiltrate(); // 上一个模块里点的下渗不留到这一个模块
     stage.clear();
     overlays.clear();
     profile.clearSeries();
+    for (const name of MODULE_FIELDS) if (getField(name)) clearField(name); // 清掉上一模块留下的着色图层，避免视觉残留
     hint.set(t('hint.default')); // 模块的 onEnter 随后写自己的提示；塑造模式下塑造说明并在这条后面，不盖掉它
     fields.setActiveField(state.terrain.coloring);
     refreshTabs();
@@ -1344,6 +1475,7 @@ export function mountShell(root) {
     }
     syncAbsoluteLabels(); // 面板刚画好：按当前地貌的标注基准补口径后缀
     syncInfiltrateAction(); // 模块自己没带下渗入口：往主操作条里补一个「下渗」
+    globalSection.refreshCompare(); // 切模块后基线对比的分组换成本模块口径
     if (monoOn()) hint.set(t('hint.mono'));
     return true;
   }
@@ -1371,6 +1503,7 @@ export function mountShell(root) {
     navPanelBtn.textContent = t('nav.panel');
     navSettingsBtn.textContent = t('btn.settings');
     renderGuideText();
+    renderFormulasText();
     canvasTextSig = ''; // 语言换了：画布的文字说明按新语言重写
     syncCanvasText();
     panel.refreshText();
@@ -1439,10 +1572,8 @@ export function mountShell(root) {
       if (activeId) enterModule(activeId); // 模块按新的 ctx.quality 重建，雨与等高线随之重放
       redrawAll();
     } else if (key === 'view') {
-      let next = settings.state.view;
-      if (next === '3d' && !v3.ok) next = '2d'; // 拿不到 WebGL 时只能停在 2D
+      const next = settings.state.view;
       if (state.ui.view !== next) setState({ ui: { view: next } });
-      if (settings.state.view !== next) settings.set('view', next);
     } else if (key === 'fps') {
       fpsOn = settings.state.fps === 'on';
       fpsEl.hidden = !fpsOn;
@@ -1456,10 +1587,11 @@ export function mountShell(root) {
   // 导出截图：按当前显示的视图取画面的 dataURL，用临时链接触发下载，文件名带时间戳。
   // 2D 视图或拿不到 WebGL 时导出 2D 俯视图（所见即所导），并写提示条说明。
   function exportPNG() {
-    const use2d = !v3.ok || viewIs2D();
-    const url = use2d ? v2.exportPNG() : v3.exportPNG();
+    const use2d = viewIs2D();
+    const url = use2d ? v2.exportPNG() : v3.ok ? v3.exportPNG() : soft3d ? soft3d.exportPNG() : '';
     if (!url) return;
     if (use2d) hint.set(t('display.export.2d'));
+    else if (!v3.ok) hint.set(t('display.export.soft3d'));
     const d = new Date();
     const p = (n) => String(n).padStart(2, '0');
     const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
@@ -1474,6 +1606,7 @@ export function mountShell(root) {
   // 方案调出：把保存的 state 写回（几何键会触发栅格重建），再把六项设置逐项恢复
   function applyScheme(scheme) {
     if (!scheme || !scheme.state) return;
+    globalSection.clearCompareBaseline(); // 调出方案 / 打开工程 / 链接恢复：先清掉基线对比，免得锁定把新状态里的天气与光照弹回去
     const patch = {};
     for (const key of Object.keys(scheme.state)) patch[key] = scheme.state[key];
     setState(patch);
@@ -1526,6 +1659,10 @@ export function mountShell(root) {
       metersPerUnit: to.metersPerUnit,
     });
     v3.setTerrain(blended, state.terrain.ve);
+    if (soft3d) {
+      soft3d.setGrid(blended);
+      soft3d.setVE(state.terrain.ve);
+    }
     v2.setGrid(blended);
     flags.v2 = true;
     if (k >= 1) {
@@ -1571,6 +1708,7 @@ export function mountShell(root) {
     terrain.rebuild();
     syncLandformScale(terrain.grid());
     initWaterFor(terrain.grid(), true); // 积水带到新栅格上，不随重建清零
+    syncTilesToGrid(terrain.grid());
     flags.terrain = true;
     if (keyChanged && prevGrid) {
       startMorph(prevGrid, terrain.grid(), { resetView: typeChanged, ms: typeChanged ? MORPH_MS : MORPH_GEOM_MS, blockSwitch: typeChanged });
@@ -1611,6 +1749,7 @@ export function mountShell(root) {
       terrain.rebuild(); // 按规格边长补算一次
       syncLandformScale(terrain.grid());
       initWaterFor(terrain.grid(), true);
+      syncTilesToGrid(terrain.grid());
       flags.terrain = true; // 3D、2D、等高线、剖面、图例整体重刷
     }
     v3.setInteraction(false);
@@ -1699,6 +1838,7 @@ export function mountShell(root) {
       }
       refreshTerrainButtons();
     }
+    if (keys.includes('tiles')) syncTilesToGrid(terrain.grid()); // 直接改瓦片（导入工程）且 N 对不上时补一次重采样
     if (keys.includes('view')) {
       const v = state.view;
       if (v.paper !== lastView.paper) {
@@ -1772,6 +1912,10 @@ export function mountShell(root) {
       flags.ve = false;
       v3.setTerrain(grid, state.terrain.ve);
       v3.setWireMode(state.terrain.wire);
+      if (soft3d) {
+        soft3d.setGrid(grid);
+        soft3d.setVE(state.terrain.ve);
+      }
       if (!light) v2.setGrid(grid);
       if (!interacting && !stream.on) overlays.rebuild(); // 动画期间暂停：叠加层结束后补算
       flags.colors = true;
@@ -1783,6 +1927,7 @@ export function mountShell(root) {
     } else if (flags.ve) {
       flags.ve = false;
       v3.setVE(state.terrain.ve);
+      if (soft3d) soft3d.setVE(state.terrain.ve);
       if (!interacting) overlays.rebuild();
       flags.contours = true;
       flags.ab = true;
@@ -1850,8 +1995,11 @@ export function mountShell(root) {
       globalSection.syncSkyHour(sky.hour);
     }
     syncTimebar();
-    if (!viewIs2D()) v3.render();
-    if (!view3dEl.hidden) compass.update(v3.viewBasis(), v3.skyState().sun); // 相机或太阳方位变了才重画
+    if (!viewIs2D()) {
+      if (v3.ok) v3.render();
+      else if (soft3d && viewSoftEl && !viewSoftEl.hidden) soft3d.render();
+    }
+    if (!view3dEl.hidden && v3.ok) compass.update(v3.viewBasis(), v3.skyState().sun); // 相机或太阳方位变了才重画
     if ((shaping.on && !shaping.stroke) || (animated2d && !interacting)) {
       // 塑造模式：俯视图每帧重画（底图跟着改，笔刷圈跟着指针）；落笔期间暂停，停手后补算
       if (!view2dEl.hidden) v2.draw(now / 1000);
@@ -2080,7 +2228,7 @@ export function mountShell(root) {
   }
 
   function openShapePanel() {
-    const sec = panel.section(t('shape.sec'), { pinned: true, key: 'shape' });
+    const sec = panel.section(t('shape.sec'), { pinned: true, key: 'shape', order: 50 });
     shaping.section = sec;
     // 进入塑造模式就把分组展开：笔刷、半径、撤销就在眼前，不用先点标题
     const head = sec.el.querySelector('.panel-section');
@@ -2544,7 +2692,7 @@ export function mountShell(root) {
   syncLandformScale(terrain.grid());
   initWaterFor(terrain.grid());
   syncPond(); // 启动时雨强已经为正（例如调出了方案）就直接开始蓄水
-  if (!v3.ok && state.ui.view !== '2d') setState({ ui: { view: '2d' } });
+  // 没有 WebGL2 时 3D 走软件渲染兜底，不再把视图强制改回 2D
   // 软件渲染（没有 GPU 加速）：启动时把画质降到默认档，只在本轮会话内生效
   if (v3.software && settings.state.quality !== 'default') settings.set('quality', 'default', false);
 
@@ -2636,12 +2784,13 @@ export function mountShell(root) {
 
   if (!guideSeen()) openGuide(); // 首访引导：第一次打开时盖上说明卡
 
-  if (!v3.ok && settings.state.view !== '2d') settings.set('view', '2d'); // 设置页里也如实显示 2D
+  // 没有 WebGL2 时设置页仍保留用户的 3D 选择，由软件 3D 渲染兜底
 
   if (typeof ResizeObserver !== 'undefined') {
     const ro = new ResizeObserver(() => {
       v3.resize();
       v2.resize();
+      if (soft3d) soft3d.resize();
       profile.resize();
       stage.resize();
       syncNavHeight(); // 底部导航高度变了：抽屉与选择条的下沿跟着走
@@ -2649,7 +2798,8 @@ export function mountShell(root) {
       // 否则面板收起 / 展开这种连续改宽度的动画里，主视区每一帧都会闪空白
       profile.draw();
       if (viewIs2D()) v2.draw(performance.now() / 1000);
-      else v3.render();
+      else if (v3.ok) v3.render();
+      else if (soft3d) soft3d.render();
       flags.v2 = true;
     });
     ro.observe(viewportEl);

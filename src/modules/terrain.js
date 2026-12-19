@@ -880,7 +880,7 @@ function rebuildPanel(ctx) {
   if (ctx.actions) panel.inSection({ el: ctx.actions, body: ctx.actions }, () => panel.button(stepButton()));
 
   // 地形
-  const land = panel.section(t('terrain.sec.land'), { key: 'terrain.land' });
+  const land = panel.section(t('terrain.sec.land'), { key: 'terrain.land', defaultOpen: true });
   handles.typeSel = panel.select({
     label: t('terrain.type'),
     options: ALL_TYPES.map((d) => ({

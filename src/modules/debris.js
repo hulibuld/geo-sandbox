@@ -529,7 +529,7 @@ function buildPanel(ctx) {
       panel.text(t('debris.flow.steps'));
     });
   }
-  panel.section(t('debris.sec.params'), { key: 'debris.params' });
+  panel.section(t('debris.sec.params'), { key: 'debris.params', defaultOpen: true });
   handles.rain = panel.slider({
     label: t('debris.rain'),
     min: 0,

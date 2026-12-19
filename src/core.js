@@ -355,6 +355,8 @@ export const state = {
   hazard: { z: 2, soil: 'loam', slopeGain: 1, reg: 20 }, // reg：可动风化层厚度（米），垮塌动态用，独立于土层厚度 z
   debris: { dM: 0.05, C: 0.5, sourceOverride: null },
   heat: { a: 5, b: 2, c: 3 }, // 城市热岛经验式系数（℃）；T_base 取 weather.t0
+  // tiles：手涂覆被瓦片（B4），{ version: 1, N, codes: Uint8Array(N*N) } 或 null（null = 完全跟随自动分类）
+  tiles: null,
   lab: { source: 'A', years: 20, seed: 2024, window: 'full', alpha: 0.8, estimator: 'ols', split: 'demo' },
   ui: { view: '3d', ab: { a: [-0.6, -0.5], b: [0.6, 0.5] } },
   // 视图外观：由外壳维护，模块只读；这些键不参与栅格重建

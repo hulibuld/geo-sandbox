@@ -2,7 +2,8 @@
 // 面板结构：顶部一条收起 / 展开按钮，下面是若干可折叠分组；分组默认收起，展开状态按标题记在 localStorage。
 import { t } from './i18n.js';
 
-const OPEN_KEY = 'geo-sandbox.panel.open'; // 已展开的分组标题（JSON 数组）
+const OPEN_KEY = 'geo-sandbox.panel.open.v2'; // 已展开的分组键（JSON 数组；旧键不读也不迁移）
+const CLOSED_PREFIX = '~'; // 默认展开分组被手动收起时在存储里的前缀，用来区分「没点过」和「显式收起」
 const COLLAPSED_KEY = 'geo-sandbox.panel.collapsed'; // 面板整体是否收起（'1' / '0'）
 
 // 面板整体收起 / 展开的宽度过渡时长（毫秒），与模板里 #panel 的 transition 时长一致
@@ -38,12 +39,20 @@ function writeStore(key, value) {
 }
 
 function loadOpen() {
+  const out = { open: new Set(), closed: new Set() };
   try {
     const list = JSON.parse(readStore(OPEN_KEY) || '[]');
-    return new Set(Array.isArray(list) ? list.filter((x) => typeof x === 'string') : []);
+    if (Array.isArray(list)) {
+      for (const x of list) {
+        if (typeof x !== 'string') continue;
+        if (x[0] === CLOSED_PREFIX) out.closed.add(x.slice(1));
+        else out.open.add(x);
+      }
+    }
   } catch (e) {
-    return new Set();
+    // 存储内容读不出来：全部按默认状态
   }
+  return out;
 }
 
 // 共用：把一个已挂载的 <canvas> 变成 { el, ctx2d, width, height, requestDraw(fn) } 句柄。
@@ -107,7 +116,9 @@ function nextId(prefix) {
 
 export function createPanel(root) {
   let canvases = []; // { entry, host, pinned }
-  const open = loadOpen(); // 已展开的分组标题
+  const loaded = loadOpen();
+  const open = loaded.open; // 显式展开的分组键
+  const closed = loaded.closed; // 默认展开、被手动收起的分组键
   let collapsed = readStore(COLLAPSED_KEY) === '1';
   let auto = false; // 设置页打开期间强制收起：不写存储，关闭后恢复原状
   let hideTimer = 0; // 收起动画结束后把内容从文档流里拿掉的定时器
@@ -126,9 +137,26 @@ export function createPanel(root) {
   content.className = 'panel-content';
   root.append(toggle, content);
 
-  const pinned = []; // 外壳固定分组的包裹元素，永远排在最上面
+  const pinned = []; // 外壳固定分组的包裹元素：clear() 不清它，按 order 排序
+  const sections = []; // { el, order, seq, reset }：按 order 升序（同 order 按加入顺序）排 DOM
+  let sectionSeq = 0;
   let body = null; // 当前分组的内容容器；不在分组里时直接挂到 content
   let bodyPinned = false;
+
+  // 按 order 把分组插到正确位置（同一 order 时排在已有同 order 分组之后；不越过主操作条等非分组元素）
+  function placeSection(entry) {
+    let at = sections.length;
+    for (let i = 0; i < sections.length; i++) {
+      if (sections[i].order > entry.order) {
+        at = i;
+        break;
+      }
+    }
+    sections.splice(at, 0, entry);
+    const next = sections[at + 1];
+    if (next) content.insertBefore(entry.el, next.el);
+    else content.appendChild(entry.el);
+  }
 
   // 滑块拖动（指针按下到抬起）算一次交互：外壳据此在拖动期间暂停等高线 / 2D / 剖面的重算。
   // onInteract 由外壳挂在 api.onInteract 上；单个滑块自己的 onStart / onEnd 在同一对事件里回调。
@@ -183,7 +211,16 @@ export function createPanel(root) {
   }
 
   function saveOpen() {
-    writeStore(OPEN_KEY, JSON.stringify([...open]));
+    const list = [...closed].map((k) => `${CLOSED_PREFIX}${k}`).concat([...open]);
+    writeStore(OPEN_KEY, JSON.stringify(list));
+  }
+
+  // 按 order 重排所有分组的 DOM 顺序
+  function reorder() {
+    const sorted = sections.slice().sort((a, b) => a.order - b.order || a.seq - b.seq);
+    sections.length = 0;
+    sections.push(...sorted);
+    for (const s of sorted) content.appendChild(s.el);
   }
 
   const api = {
@@ -203,17 +240,23 @@ export function createPanel(root) {
         if (pinned.includes(child)) continue;
         child.remove();
       }
+      for (let i = sections.length - 1; i >= 0; i--) {
+        if (!pinned.includes(sections[i].el)) sections.splice(i, 1);
+      }
+      reorder();
       body = null;
       bodyPinned = false;
     },
 
-    // 分组标题：默认收起，点标题展开 / 收起；展开状态按标题记在 localStorage。
-    // opts.pinned 为 true 时是外壳固定分组：clear() 不清它，并且永远排在最上面；
+    // 分组标题：默认收起，点标题展开 / 收起；展开状态按 key 记在 localStorage。
+    // opts.pinned 为 true 时是外壳固定分组：clear() 不清它，按 order 排在模块分组之后（缺省 order 900；普通组缺省 100）。
     // opts.key 是记展开状态用的键，省略时用标题（标题随语言变时用它保持状态）。
-    // 返回 { title, el, body, isOpen(), setTitle(next), clear() }。
-    section(title, { pinned: isPinned = false, key } = {}) {
+    // opts.defaultOpen 为 true 时默认展开；用户手动收起后记住，不再被默认展开顶开。
+    // 返回 { title, el, body, isOpen(), setOpen(next), onOpenChange(fn), setTitle(next), clear(), headerAction(...) }。
+    section(title, { pinned: isPinned = false, key, order, defaultOpen = false } = {}) {
       const text = String(title);
       const storeKey = key == null ? text : String(key);
+      const ord = Number.isFinite(order) ? Number(order) : isPinned ? 900 : 100;
       const wrap = document.createElement('section');
       wrap.className = 'panel-group';
       const head = document.createElement('button');
@@ -232,7 +275,7 @@ export function createPanel(root) {
       head.setAttribute('aria-controls', inner.id);
       wrap.append(head, inner);
 
-      let isOpen = open.has(storeKey);
+      let isOpen = open.has(storeKey) || (defaultOpen && !closed.has(storeKey));
       const listeners = []; // 展开 / 收起状态变了要通知的回调（入口按键靠它同步选中态）
       const apply = () => {
         wrap.classList.toggle('open', isOpen);
@@ -241,26 +284,36 @@ export function createPanel(root) {
         for (const fn of listeners) fn(isOpen);
       };
       // 展开 / 收起：点标题与外部调用（setOpen）走同一条路，状态变了才写存储、才通知
-      const setOpen = (next) => {
+      const setOpen = (next, { persist = true } = {}) => {
         const on = !!next;
         if (on === isOpen) return;
         isOpen = on;
-        if (isOpen) open.add(storeKey);
-        else open.delete(storeKey);
-        saveOpen();
+        if (persist) {
+          if (on) {
+            open.add(storeKey);
+            closed.delete(storeKey);
+          } else {
+            open.delete(storeKey);
+            if (defaultOpen) closed.add(storeKey);
+            else closed.delete(storeKey);
+          }
+          saveOpen();
+        }
         apply();
       };
       head.addEventListener('click', () => setOpen(!isOpen));
       apply();
 
-      if (isPinned) {
-        const first = [...content.children].find((c) => !pinned.includes(c));
-        if (first) content.insertBefore(wrap, first);
-        else content.appendChild(wrap);
-        pinned.push(wrap);
-      } else {
-        content.appendChild(wrap);
-      }
+      if (isPinned) pinned.push(wrap);
+      const entry = {
+        el: wrap,
+        order: ord,
+        seq: ++sectionSeq,
+        reset() {
+          setOpen(defaultOpen, { persist: false });
+        },
+      };
+      placeSection(entry);
       body = inner;
       bodyPinned = isPinned;
 
@@ -278,6 +331,20 @@ export function createPanel(root) {
         setTitle(next) {
           label.textContent = String(next);
         },
+        // 分组标题行右侧的小按钮（例如「显示」分组的恢复默认折叠）：是独立的可点按钮，不嵌在标题按钮里
+        headerAction({ label: actionLabel, ariaLabel, onClick } = {}) {
+          wrap.classList.add('has-action');
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn panel-section-action';
+          btn.textContent = actionLabel == null ? '' : String(actionLabel);
+          if (ariaLabel) btn.setAttribute('aria-label', String(ariaLabel));
+          btn.addEventListener('click', () => {
+            if (onClick) onClick(btn);
+          });
+          wrap.insertBefore(btn, inner);
+          return btn;
+        },
         // 清空这个分组里的内容（外壳固定分组换语言时重建控件用）
         clear() {
           for (const c of canvases) if (c.host === inner) c.entry.cancel();
@@ -285,6 +352,15 @@ export function createPanel(root) {
           inner.textContent = '';
         },
       };
+    },
+
+    // 恢复默认折叠：清掉显式展开 / 显式收起的记录（全部回到各自的默认状态），并重排分组
+    resetOpenState() {
+      open.clear();
+      closed.clear();
+      saveOpen();
+      for (const s of sections) if (s.reset) s.reset();
+      reorder();
     },
 
     // 在指定分组里创建控件：期间新增的控件都挂到这个分组的内容容器，结束后恢复原来的挂载点
@@ -306,6 +382,8 @@ export function createPanel(root) {
       if (!handle || !handle.el) return false;
       const i = pinned.indexOf(handle.el);
       if (i >= 0) pinned.splice(i, 1);
+      const si = sections.findIndex((s) => s.el === handle.el);
+      if (si >= 0) sections.splice(si, 1);
       for (const c of canvases) if (c.host === handle.body) c.entry.cancel();
       canvases = canvases.filter((c) => c.host !== handle.body);
       if (body === handle.body) {

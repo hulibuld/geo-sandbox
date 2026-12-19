@@ -1,6 +1,7 @@
 // rainlab.i18n.js —— 降雨阈值实验室模块的界面词典，简体中文 / 繁体中文 / English 三语齐全；缺词时外壳回退 zh-CN。
 export const dict = {
   'zh-CN': {
+    'rainlab.badge': '合成数据 · 方法演示',
     'rainlab.chart.cell.full': '全',
     'rainlab.chart.cell.slide': '滑',
     'rainlab.read.sampleVal': '{n} 场 / {p} 个',
@@ -148,6 +149,7 @@ export const dict = {
       '有效降雨量 P_e = Σ α^(n−1−k) · p[k]（权重以事件末日为锚，末日权重 1）；强度 I = P_e / D；阈值线 I = c · D^β。公式形式，出处：刘谢攀, 殷坤龙, 肖常贵, 陈丽霞, 曾韬睿 等（2024）地球科学，<a href="https://doi.org/10.3799/dqkx.2022.233" target="_blank" rel="noopener noreferrer">基于 I-D-R 阈值模型的滑坡气象预警</a>。<br>分位回归为自写迭代重加权最小二乘，四档 τ = 0.2 / 0.4 / 0.6 / 0.8。目标函数，出处：Koenker R. &amp; Hallock K.F.（2001）Journal of Economic Perspectives，<a href="https://www.aeaweb.org/articles?id=10.1257/jep.15.4.143" target="_blank" rel="noopener noreferrer">Quantile Regression</a>。<br>参照参数，出处：刘谢攀, 殷坤龙, 肖常贵, 陈丽霞, 曾韬睿 等（2024）地球科学，<a href="https://doi.org/10.3799/dqkx.2022.233" target="_blank" rel="noopener noreferrer">基于 I-D-R 阈值模型的滑坡气象预警</a> 表 1。最小二乘共享斜率 β = −0.7592，四档截距 c = 32.8 / 44.9 / 70.4 / 103.7 mm/d；分位回归四式 c = 30.0 / 47.5 / 58.0 / 121.9 mm/d、β = −0.6430 / −0.7843 / −0.6541 / −0.897。<br>演示设定：隐藏真阈值 I = 40 · D^(−0.75)；截距参照取最近档；目标半宽 h 取 SE(β) 口径；三区投票的判定规则；13 d 历时上限。',
   },
   'zh-TW': {
+    'rainlab.badge': '合成數據 · 方法演示',
     'rainlab.chart.cell.full': '全',
     'rainlab.chart.cell.slide': '滑',
     'rainlab.read.sampleVal': '{n} 場 / {p} 個',
@@ -295,6 +297,7 @@ export const dict = {
       '有效降雨量 P_e = Σ α^(n−1−k) · p[k]（權重以事件末日為錨，末日權重 1）；強度 I = P_e / D；閾值線 I = c · D^β。公式形式，出處：刘谢攀, 殷坤龙, 肖常贵, 陈丽霞, 曾韬睿 等（2024）地球科学，<a href="https://doi.org/10.3799/dqkx.2022.233" target="_blank" rel="noopener noreferrer">基于 I-D-R 阈值模型的滑坡气象预警</a>。<br>分位回歸為自寫迭代重加權最小二乘，四檔 τ = 0.2 / 0.4 / 0.6 / 0.8。目標函數，出處：Koenker R. &amp; Hallock K.F.（2001）Journal of Economic Perspectives，<a href="https://www.aeaweb.org/articles?id=10.1257/jep.15.4.143" target="_blank" rel="noopener noreferrer">Quantile Regression</a>。<br>參照參數，出處：刘谢攀, 殷坤龙, 肖常贵, 陈丽霞, 曾韬睿 等（2024）地球科学，<a href="https://doi.org/10.3799/dqkx.2022.233" target="_blank" rel="noopener noreferrer">基于 I-D-R 阈值模型的滑坡气象预警</a> 表 1。最小二乘共享斜率 β = −0.7592，四檔截距 c = 32.8 / 44.9 / 70.4 / 103.7 mm/d；分位回歸四式 c = 30.0 / 47.5 / 58.0 / 121.9 mm/d、β = −0.6430 / −0.7843 / −0.6541 / −0.897。<br>演示設定：隱藏真閾值 I = 40 · D^(−0.75)；截距參照取最近檔；目標半寬 h 取 SE(β) 口徑；三區投票的判定規則；13 d 歷時上限。',
   },
   'en-US': {
+    'rainlab.badge': 'Synthetic data · method demo',
     'rainlab.chart.cell.full': 'F',
     'rainlab.chart.cell.slide': 'S',
     'rainlab.read.sampleVal': '{n} events / {p} positive',
