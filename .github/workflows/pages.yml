@@ -33,7 +33,7 @@ jobs:
           node-version: 20
           cache: npm
       - name: Test and build
-        run: npm ci && npm test
+        run: npm ci && npm test && npm run build:single
       - name: Upload site (dist/)
         uses: actions/upload-pages-artifact@v3
         with:

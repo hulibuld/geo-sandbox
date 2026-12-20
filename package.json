@@ -1,18 +1,23 @@
 {
   "name": "geo-sandbox",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "交互式地理模拟沙盘：单文件离线网页",
+  "description": "交互式地质灾害科普沙盘：单文件离线网页",
   "scripts": {
-    "build": "node build.mjs",
-    "smoke": "for f in scripts/smoke-*.mjs; do node \"$f\" || exit 1; done",
-    "test": "for f in scripts/smoke-*.mjs; do node \"$f\" || exit 1; done && node build.mjs"
+    "dev": "vite",
+    "build": "vite build",
+    "build:single": "SINGLE_FILE=1 vite build",
+    "test": "vitest run"
   },
   "dependencies": {
+    "preact": "^10.29.8",
     "three": "^0.170.0"
   },
   "devDependencies": {
-    "esbuild": "^0.24.0"
+    "@preact/preset-vite": "^2.10.6",
+    "vite": "^6.4.6",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^3.2.7"
   }
 }
