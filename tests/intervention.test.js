@@ -10,8 +10,16 @@ import {
   switchLandform,
   snapshot,
   restore,
+  applySculptAt,
 } from '../src/core/simulation.js';
-import { DITCH_DEPTH_M, DRAIN_RADIUS, WALL_CAP_M } from '../src/core/intervention.js';
+import {
+  DITCH_DEPTH_M,
+  DITCH_SIDE_M,
+  DRAIN_RADIUS,
+  WALL_CAP_M,
+  treeSpacing,
+  treeCanopyRadius,
+} from '../src/core/intervention.js';
 import { poreRatio } from '../src/core/physics/fos.core.js';
 
 const zj = scenarioById('zhejiang_hill');
@@ -87,10 +95,18 @@ describe('intervention causal tests', () => {
     const sim = createSimulation(zj);
     const p = plan(sim);
     let spent = 0;
-    for (const k of p.nearSteep.slice(0, 20)) {
+    const N = sim.grid.N;
+    const spacing = treeSpacing(N);
+    const planted = [];
+    for (const k of p.nearSteep) {
+      const i = k % N;
+      const j = (k / N) | 0;
+      if (planted.some((c) => Math.hypot((c % N) - i, ((c / N) | 0) - j) < spacing)) continue;
       const r = paint(sim, 'forest', k);
       expect(r.ok).toBe(true);
       spent += r.cost;
+      planted.push(k);
+      if (planted.length >= 12) break;
     }
     for (const k of p.ditchC) {
       const r = paint(sim, 'ditch', k);
@@ -176,6 +192,48 @@ describe('intervention causal tests', () => {
     expect(sim.int.veg[k]).toBe(0);
     expect(sim.budget).toBe(100);
     expect(sim.rain).toBe(100);
+  });
+
+  it('F3/F7 植树最小间距、林冠覆盖与 3 格宽明渠', () => {
+    const sim = createSimulation(zj);
+    const N = sim.grid.N;
+    const c = plan(sim).nearSteep[0];
+    const i = c % N;
+    const j = (c / N) | 0;
+    expect(paint(sim, 'forest', c).ok).toBe(true);
+    expect(sim.int.treeCenter[c]).toBe(1);
+    const R = treeCanopyRadius(N);
+    expect(R).toBe(Math.max(1, Math.round(N / 85)));
+    if (j + 1 < N) expect(sim.int.veg[(j + 1) * N + i]).toBe(1);
+    if (i + 1 < N) {
+      const near = j * N + (i + 1);
+      const r = paint(sim, 'forest', near);
+      expect(r.ok).toBe(false);
+      expect(r.reason).toBe('noop');
+    }
+    const d = sim.houses[0].k;
+    const di = d % N;
+    const dj = (d / N) | 0;
+    expect(paint(sim, 'ditch', d).ok).toBe(true);
+    expect(sim.int.ditch[d]).toBe(1);
+    if (dj + 1 < N) {
+      const nk = (dj + 1) * N + di;
+      expect(sim.int.ditchSide[nk]).toBe(1);
+      expect(sim.workGrid.data[nk]).toBeCloseTo(sim.grid.data[nk] - DITCH_SIDE_M, 4);
+    }
+  });
+
+  it('自由捏山笔刷改变工作栅格并保留修正层', () => {
+    const sim = createSimulation(scenarioById('free_sandbox'));
+    const N = sim.grid.N;
+    const k = Math.floor((N * N) / 2);
+    const base = sim.baseGrid.data[k];
+    expect(applySculptAt(sim, 'raise', k, 1).ok).toBe(true);
+    expect(sim.grid.data[k]).toBeGreaterThan(base);
+    const raised = sim.grid.data[k];
+    expect(applySculptAt(sim, 'trench', k, 1).ok).toBe(true);
+    expect(sim.grid.data[k]).toBeLessThan(raised);
+    expect(sim.sculptDelta[k]).not.toBe(0);
   });
 
   it('自由沙盘可切换地貌且不限预算', () => {

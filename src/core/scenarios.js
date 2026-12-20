@@ -45,10 +45,30 @@ export const SCENARIOS = [
   },
 ];
 
+// LANDFORM_DEFAULTS：7 种地貌的默认种子与默认垂直夸大倍率（V4）。
+export const LANDFORM_DEFAULTS = {
+  alpine: { seed: 202602, defaultVE: 1.0 },
+  karst: { seed: 202604, defaultVE: 1.35 },
+  volcano: { seed: 202606, defaultVE: 1.0 },
+  coast: { seed: 41, defaultVE: 2.0 },
+  plain: { seed: 53, defaultVE: 4.5 },
+  terrace: { seed: 202601, defaultVE: 2.2 },
+  dune: { seed: 71, defaultVE: 3.5 },
+};
+
+export function defaultVEFor(landformId) {
+  const hit = LANDFORM_DEFAULTS[landformId];
+  return hit ? hit.defaultVE : 1.0;
+}
+
 export const FREE_LANDFORMS = [
-  { id: 'alpine', key: 'landform.alpine', seed: 202603 },
-  { id: 'karst', key: 'landform.karst', seed: 202604 },
-  { id: 'volcano', key: 'landform.volcano', seed: 202605 },
+  { id: 'alpine', key: 'landform.alpine', seed: LANDFORM_DEFAULTS.alpine.seed },
+  { id: 'karst', key: 'landform.karst', seed: LANDFORM_DEFAULTS.karst.seed },
+  { id: 'volcano', key: 'landform.volcano', seed: LANDFORM_DEFAULTS.volcano.seed },
+  { id: 'coast', key: 'landform.coast', seed: LANDFORM_DEFAULTS.coast.seed },
+  { id: 'plain', key: 'landform.plain', seed: LANDFORM_DEFAULTS.plain.seed },
+  { id: 'terrace', key: 'landform.terrace', seed: LANDFORM_DEFAULTS.terrace.seed },
+  { id: 'dune', key: 'landform.dune', seed: LANDFORM_DEFAULTS.dune.seed },
 ];
 
 export const RAIN_MIN = 10;
@@ -58,7 +78,8 @@ export function scenarioById(id) {
   return SCENARIOS.find((s) => s.id === id) || SCENARIOS[0];
 }
 
-export function scenarioSeed(scenario, landformId) {
+export function scenarioSeed(scenario, landformId, seedOverride) {
+  if (seedOverride != null && Number.isFinite(Number(seedOverride))) return Number(seedOverride);
   if (scenario.free && landformId) {
     const hit = FREE_LANDFORMS.find((l) => l.id === landformId);
     if (hit) return hit.seed;
@@ -66,9 +87,9 @@ export function scenarioSeed(scenario, landformId) {
   return scenario.seed;
 }
 
-export function buildScenarioGrid(scenario, landformId) {
+export function buildScenarioGrid(scenario, landformId, seedOverride) {
   const id = landformId || scenario.landformId;
-  const seed = scenarioSeed(scenario, id);
+  const seed = scenarioSeed(scenario, id, seedOverride);
   const t = buildTerrain(id, { seed });
   return { grid: makeGrid({ heightAt: t.heightAt, N: t.N, smooth: t.smooth }), landformId: id, seed };
 }

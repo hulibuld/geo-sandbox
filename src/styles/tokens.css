@@ -1,0 +1,38 @@
+/* src/styles/tokens.css —— 测绘仪器美学设计令牌（黑白双主题，默认跟随系统）。 */
+:root,
+html[data-theme="light"] {
+  --bg-canvas: #dcd9cf;
+  --surface: #f4f1ea;
+  --surface-2: #e7e3d8;
+  --surface-hover: #dcd7ca;
+  --ink: #16191c;
+  --muted: #525961;
+  --border: #24292e;
+  --border-soft: #b8b2a3;
+  --accent: #b83227;
+  --accent-ink: #ffffff;
+  --accent-2: #1d5978;
+  --ok: #25683d;
+  --warn: #b5651d;
+  --shadow-hard: #24292e;
+  --font-sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-serif: "Noto Serif SC", "Songti SC", Georgia, serif;
+  --font-mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+}
+
+html[data-theme="dark"] {
+  --bg-canvas: #14181d;
+  --surface: #1c2127;
+  --surface-2: #242b33;
+  --surface-hover: #2d3540;
+  --ink: #e9edf2;
+  --muted: #909aa6;
+  --border: #55606e;
+  --border-soft: #313944;
+  --accent: #d94c3d;
+  --accent-ink: #ffffff;
+  --accent-2: #4c9cc7;
+  --ok: #46a868;
+  --warn: #d8903c;
+  --shadow-hard: #080a0d;
+}

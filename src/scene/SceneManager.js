@@ -1,28 +1,20 @@
 // src/scene/SceneManager.js —— Three.js 场景、相机、轨道控制、光照、笔刷交互与主渲染循环。
 import {
-  WebGLRenderer,
-  Scene,
-  PerspectiveCamera,
-  HemisphereLight,
-  DirectionalLight,
-  Raycaster,
-  Vector2,
-  Vector3,
-  SRGBColorSpace,
-
-  ACESFilmicToneMapping,
-  PCFSoftShadowMap,
-  MOUSE,
-  TOUCH,
+  WebGLRenderer, Scene, PerspectiveCamera, HemisphereLight, DirectionalLight, Raycaster,
+  Vector2, Vector3, SRGBColorSpace, ACESFilmicToneMapping, PCFSoftShadowMap, MOUSE, TOUCH,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { d8Flow } from '../core/physics/core.js';
-import { createTerrainMaterial, VIEW_MODES } from './terrainShader.js';
+import { createTerrainMaterial } from './terrainShader.js';
 import { createTerrainMesh } from './TerrainMesh.js';
 import { createPropsLayer } from './PropsLayer.js';
 import { createBrushPreview } from './BrushPreview.js';
 import { createHazardOverlay } from './HazardOverlay.js';
-import { createAtmosphere } from './Atmosphere.js';
+import { createAtmosphere, sunVector } from './Atmosphere.js';
+import { createSceneLayers, houseAtCell } from './SceneLayers.js';
+import { createGeoOverlays } from './GeoOverlays.js';
+
+// 指北针与比例尺共享的相机读数（由渲染循环每帧写入）。
+export const cartoState = { azimuth: 0, metersPerPx: 1 };
 
 export function createSceneManager(canvas, store) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false });
@@ -32,13 +24,10 @@ export function createSceneManager(canvas, store) {
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFSoftShadowMap;
-
   const scene = new Scene();
   const atm = createAtmosphere(scene);
-
   const camera = new PerspectiveCamera(45, 1, 0.05, 100);
   camera.position.set(2.7, 2.5, 3.1);
-
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
@@ -47,7 +36,6 @@ export function createSceneManager(canvas, store) {
   controls.maxDistance = 9;
   controls.maxPolarAngle = 1.48;
   controls.addEventListener('start', atm.cancelFly);
-
   const hemi = new HemisphereLight(0xbfd8ff, 0x2a2118, 0.9);
   scene.add(hemi);
   const sun = new DirectionalLight(0xfff2dd, 1.4);
@@ -64,116 +52,66 @@ export function createSceneManager(canvas, store) {
   const props = createPropsLayer();
   const brush = createBrushPreview();
   const hazard = createHazardOverlay();
+  const overlays = createGeoOverlays(scene);
   scene.add(props.group);
   scene.add(brush.mesh);
   scene.add(hazard.group);
   let terrain = null;
-  let simRef = null;
+  const layers = createSceneLayers({ getTerrain: () => terrain });
+  let builtKey = '';
   let lastScenario = '';
-  let lastVersion = -1;
-  let lastSteps = -1;
-  let lastViewMode = -1;
-  let accCache = null;
-  let accGrid = null;
   let hoverCell = -1;
   let dragging = false;
   let lastPainted = -1;
   let paintMode = null;
   let lastDamaged = 0;
+  let lastWire = -1;
   let shakeStart = -1;
   const ray = new Raycaster();
   const ndc = new Vector2();
   const brushNormal = [0, 1, 0];
   const basePos = new Vector3();
-  let heightBuf = new Float32Array(1);
-  let moisture = new Float32Array(1);
-  let hazardBuf = new Float32Array(1);
-  let overlay = new Float32Array(1);
-
-  function buildForSim(sim) {
+  const sunVec = new Vector3();
+  function buildForSim(sim, state, key) {
     if (terrain) {
       scene.remove(terrain.mesh);
       terrain.dispose();
     }
-    terrain = createTerrainMesh(sim.grid, material);
+    terrain = createTerrainMesh(sim.grid, material, sim.ve);
     scene.add(terrain.mesh);
-    simRef = sim;
-    lastVersion = -1;
-    lastSteps = -1;
-    lastViewMode = -1;
+    builtKey = key;
     lastDamaged = 0;
-    accCache = null;
-    accGrid = null;
+    lastWire = -1;
+    hoverCell = -1;
+    layers.refresh(sim, state, true);
     if (sim.scenario.id !== lastScenario) {
       lastScenario = sim.scenario.id;
       atm.flyTo(camera, controls, lastScenario);
     }
   }
 
-  function combinedHeights(sim, out) {
-    const dyn = sim.dyn;
-    const flow = sim.flow;
-    for (let k = 0; k < out.length; k++) {
-      out[k] = dyn.h[k] + (flow ? flow.h[k] - flow.h0[k] : 0);
-    }
-  }
-
-  function refreshTerrain(sim, state, force) {
-    const total = sim.grid.N * sim.grid.N;
-    if (heightBuf.length !== total) {
-      heightBuf = new Float32Array(total);
-      moisture = new Float32Array(total);
-      hazardBuf = new Float32Array(total);
-      overlay = new Float32Array(total);
-    }
-    const viewChanged = state.viewMode !== lastViewMode;
-    const geomChanged = force || sim.version !== lastVersion || sim.steps !== lastSteps;
-    if (!viewChanged && !geomChanged) return;
-    lastViewMode = state.viewMode;
-    if (geomChanged) {
-      lastVersion = sim.version;
-      lastSteps = sim.steps;
-      const running = sim.running || sim.done;
-      if (running) combinedHeights(sim, heightBuf);
-      else heightBuf.set(sim.workGrid.data);
-      terrain.updateHeights(heightBuf);
-      for (let k = 0; k < total; k++) {
-        const dynDep = sim.dyn.h[k] - sim.dyn.h0[k];
-        const flowDep = sim.flow ? sim.flow.h[k] - sim.flow.h0[k] : 0;
-        hazardBuf[k] = Math.min(1, (Math.max(0, dynDep) + Math.max(0, flowDep)) / 2);
-        moisture[k] = running ? Math.min(1, sim.dyn.m[k] * 0.9 + (flowDep > 0.02 ? 0.5 : 0)) : 0;
-      }
-    }
-    if (state.viewMode === VIEW_MODES.FLOW) {
-      if (!accCache || accGrid !== sim.workGrid) {
-        accCache = d8Flow(sim.workGrid).acc;
-        accGrid = sim.workGrid;
-      }
-      let maxAcc = 1;
-      for (let k = 0; k < accCache.length; k++) if (accCache[k] > maxAcc) maxAcc = accCache[k];
-      const denom = Math.log1p(maxAcc);
-      for (let k = 0; k < total; k++) overlay[k] = Math.log1p(accCache[k]) / denom;
-    } else if (state.viewMode === VIEW_MODES.FOS) {
-      for (let k = 0; k < total; k++) overlay[k] = Math.min(1, Math.max(0, sim.physics.fos[k] / 2));
-    } else {
-      overlay.fill(0);
-    }
-    if (geomChanged) terrain.updateAttributes({ moisture, hazard: hazardBuf, veg: sim.int.veg, overlay });
-    else terrain.updateAttributes({ overlay });
+  function applyDisplay(state) {
+    const wireMode = state.wireMode | 0;
+    if (wireMode === lastWire || !terrain) return;
+    lastWire = wireMode;
+    terrain.setWireframe(wireMode > 0);
+    const xray = wireMode === 2;
+    material.transparent = xray;
+    material.depthWrite = !xray;
+    material.uniforms.uOpacity.value = xray ? 0.22 : 1.0;
+    material.needsUpdate = true;
   }
 
   function applyPaintControls(on) {
     if (on === paintMode) return;
     paintMode = on;
     const mb = controls.mouseButtons;
-    if (on) {
-      mb.LEFT = null; mb.MIDDLE = MOUSE.DOLLY; mb.RIGHT = MOUSE.ROTATE;
-      controls.touches.ONE = null;
-      controls.enableZoom = true;
-    } else {
-      mb.LEFT = MOUSE.ROTATE; mb.MIDDLE = MOUSE.DOLLY; mb.RIGHT = MOUSE.PAN;
-      controls.touches.ONE = TOUCH.ROTATE;
-    }
+    mb.LEFT = on ? null : MOUSE.PAN;
+    mb.MIDDLE = MOUSE.DOLLY;
+    mb.RIGHT = MOUSE.ROTATE;
+    controls.touches.ONE = on ? null : TOUCH.PAN;
+    controls.touches.TWO = TOUCH.DOLLY_ROTATE;
+    controls.enableZoom = true;
   }
 
   function resize() {
@@ -185,7 +123,6 @@ export function createSceneManager(canvas, store) {
   }
   window.addEventListener('resize', resize);
   resize();
-
   function pointerCell(ev) {
     const rect = canvas.getBoundingClientRect();
     ndc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
@@ -200,16 +137,20 @@ export function createSceneManager(canvas, store) {
   function onPointerDown(ev) {
     const state = store.getState();
     const sim = store.getSim();
-    if (!state.brush || !sim || sim.running) return;
+    if (!sim || sim.running) return;
     if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    if (!state.brush && !state.profilePick) return;
     const cell = pointerCell(ev);
     if (!cell) return;
+    if (state.profilePick) {
+      store.pickProfileCell(cell.i, cell.j);
+      return;
+    }
     dragging = true;
     lastPainted = cell.k;
     store.beginStroke();
     store.paintCell(cell.k);
   }
-
   function onPointerMove(ev) {
     const state = store.getState();
     const sim = store.getSim();
@@ -217,22 +158,24 @@ export function createSceneManager(canvas, store) {
     const cell = pointerCell(ev);
     hoverCell = cell ? cell.k : -1;
     if (dragging && state.brush && !sim.running && cell && cell.k !== lastPainted) {
+      const from = lastPainted;
       lastPainted = cell.k;
-      store.paintCell(cell.k);
+      layers.paintLine(sim, state, from, cell.k, (k) => store.paintCell(k));
     }
   }
-
   function onPointerUp() {
     if (dragging) store.endStroke();
     dragging = false;
     lastPainted = -1;
   }
-
+  function onPointerLeave() {
+    onPointerUp();
+    hoverCell = -1;
+  }
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
-  canvas.addEventListener('pointerleave', onPointerUp);
-
+  canvas.addEventListener('pointerleave', onPointerLeave);
   let raf = 0;
   let disposed = false;
   let lastTime = 0;
@@ -243,32 +186,47 @@ export function createSceneManager(canvas, store) {
     lastTime = now;
     const state = store.getState();
     const sim = store.getSim();
-    if (sim && (!simRef || sim.grid !== simRef.grid)) buildForSim(sim);
-    const storm = atm.update(dt, !!(sim && sim.running));
+    if (sim) {
+      const key = `${sim.scenario.id}|${sim.landformId}|${sim.seed}|${sim.grid.N}`;
+      if (key !== builtKey) buildForSim(sim, state, key);
+    }
+    const storm = atm.update(dt, !!(sim && sim.running), state.sunHour);
     const tSec = now / 1000;
     if (sim && terrain) {
+      sunVector(state.sunHour, sunVec);
+      sun.position.set(sunVec.x * 6, sunVec.y * 6, sunVec.z * 6);
+      const low = Math.max(0, 1 - Math.max(0, sunVec.y) * 2.2);
+      sun.color.setRGB(1, 0.96 - 0.28 * low, 0.88 - 0.45 * low);
+      const elev = 0.3 + 0.7 * Math.max(0.15, sunVec.y);
+      sun.intensity = (1.45 - 0.85 * storm) * elev;
+      hemi.intensity = (0.95 - 0.35 * storm) * (0.55 + 0.45 * Math.max(0.15, sunVec.y));
       material.uniforms.uViewMode.value = state.viewMode;
       material.uniforms.uStorm.value = storm;
       material.uniforms.uTime.value = tSec;
+      material.uniforms.uSunDir.value.copy(sunVec);
       material.uniforms.uFogColor.value.copy(atm.fog.color);
       material.uniforms.uFogDensity.value = atm.fog.density;
-      sun.intensity = 1.45 - 0.85 * storm;
-      hemi.intensity = 0.95 - 0.35 * storm;
-      refreshTerrain(sim, state, false);
-      props.update(sim, state, tSec);
-      hazard.update(sim, state, dt, tSec);
-      if (state.brush && hoverCell >= 0) {
-        const na = terrain.geometry.attributes.normal.array;
-        brushNormal[0] = na[hoverCell * 3];
-        brushNormal[1] = na[hoverCell * 3 + 1];
-        brushNormal[2] = na[hoverCell * 3 + 2];
-      }
-      brush.setCell(sim, state.brush ? hoverCell : -1, state.brush, tSec, brushNormal);
-      applyPaintControls(!!(state.brush && !sim.running));
+      applyDisplay(state);
+      layers.refresh(sim, state, false);
+      overlays.update(sim, state, tSec);
+      props.update(sim, state, tSec, terrain);
+      hazard.update(sim, state, dt, tSec, terrain);
+      if (state.brush && hoverCell >= 0) terrain.normalAt(hoverCell, brushNormal);
+      brush.setCell(sim, state.brush ? hoverCell : -1, state.brush, tSec, brushNormal, state.sculptRadius, terrain);
+      applyPaintControls(!!((state.brush || state.profilePick) && !sim.running));
+      store.setHoverHouse(hoverCell >= 0 && !dragging ? houseAtCell(sim, hoverCell) : null);
       let dmg = 0;
       for (const h of sim.houses) if (h.damaged) dmg++;
       if (dmg > lastDamaged) shakeStart = now;
       lastDamaged = dmg;
+      const dist = camera.position.distanceTo(controls.target);
+      const halfTan = Math.tan((camera.fov * Math.PI) / 360);
+      const hpx = canvas.clientHeight || window.innerHeight;
+      cartoState.metersPerPx = ((sim.grid.metersPerUnit || 2000) * 2 * dist * halfTan) / Math.max(1, hpx);
+      cartoState.azimuth = Math.atan2(
+        camera.position.x - controls.target.x,
+        camera.position.z - controls.target.z,
+      );
     }
     atm.stepFly(dt, camera, controls);
     controls.update();
@@ -278,9 +236,7 @@ export function createSceneManager(canvas, store) {
       basePos.copy(camera.position);
       camera.position.x += Math.sin(now * 0.09) * amp;
       camera.position.y += Math.cos(now * 0.11) * amp;
-    } else if (shakeStart >= 0) {
-      shakeStart = -1;
-    }
+    } else if (shakeStart >= 0) shakeStart = -1;
     renderer.render(scene, camera);
     if (shaking) camera.position.copy(basePos);
   }
@@ -293,10 +249,11 @@ export function createSceneManager(canvas, store) {
     canvas.removeEventListener('pointerdown', onPointerDown);
     canvas.removeEventListener('pointermove', onPointerMove);
     canvas.removeEventListener('pointerup', onPointerUp);
-    canvas.removeEventListener('pointerleave', onPointerUp);
+    canvas.removeEventListener('pointerleave', onPointerLeave);
     controls.removeEventListener('start', atm.cancelFly);
     controls.dispose();
     atm.dispose();
+    overlays.dispose();
     if (terrain) terrain.dispose();
     props.dispose();
     brush.dispose();

@@ -1,6 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import { WORLD, makeGrid, d8Flow } from '../src/core/physics/core.js';
-import { buildTerrain } from '../src/core/physics/terrain.core.js';
+import { buildTerrain, volcanoLayout } from '../src/core/physics/terrain.core.js';
+import {
+  createSimulation,
+  startStorm,
+  pauseStorm,
+  step,
+  refresh,
+  setSoil,
+} from '../src/core/simulation.js';
+import { scenarioById, FREE_LANDFORMS, LANDFORM_DEFAULTS, defaultVEFor } from '../src/core/scenarios.js';
 import { computeFoS, poreRatio, rootCohesion, soilPhiDeg } from '../src/core/physics/fos.core.js';
 import { createDynamics, stepDynamics, dynamicsStats } from '../src/core/physics/fos.dynamics.js';
 import {
@@ -125,5 +134,61 @@ describe('physics golden regression', () => {
     close(st.maxFillM, 12.9896, 1e-3);
     expect(st.progress).toBe(1);
     expect(st.arrived).toBe(true);
+  });
+});
+
+describe('V4 M10 simulation fixes', () => {
+  it('F5 火山默认种子 202606 无侧锥，7 种地貌默认 VE 齐全', () => {
+    expect(FREE_LANDFORMS.find((l) => l.id === 'volcano').seed).toBe(202606);
+    expect(volcanoLayout(202606).side).toBe(null);
+    expect(volcanoLayout(202605).side).not.toBe(null);
+    expect(LANDFORM_DEFAULTS.terrace.defaultVE).toBe(2.2);
+    expect(defaultVEFor('dune')).toBe(3.5);
+    expect(defaultVEFor('unknown')).toBe(1);
+  });
+
+  it('B3 暂停后继续不重置演进状态', () => {
+    const sim = createSimulation(scenarioById('zhejiang_hill'));
+    startStorm(sim);
+    for (let i = 0; i < 12; i++) step(sim);
+    expect(sim.steps).toBe(12);
+    pauseStorm(sim);
+    expect(sim.running).toBe(false);
+    const hBefore = sim.dyn.h[100];
+    startStorm(sim);
+    expect(sim.running).toBe(true);
+    expect(sim.steps).toBe(12);
+    expect(sim.dyn.h[100]).toBe(hBefore);
+    step(sim);
+    expect(sim.steps).toBe(13);
+  });
+
+  it('B2 土质切换联动 FoS 与动态滑坡参数', () => {
+    const sim = createSimulation(scenarioById('zhejiang_hill'));
+    const loam = sim.physics.meanFos;
+    setSoil(sim, 'clay');
+    const clay = sim.physics.meanFos;
+    expect(clay).toBeLessThan(loam);
+    setSoil(sim, 'sand');
+    expect(sim.physics.meanFos).toBeGreaterThan(clay);
+    expect(sim.physics.meanFos).toBeLessThan(loam);
+  });
+
+  it('B4 逐格植树减少泥石流有效供源', () => {
+    const sc = scenarioById('southwest_gorge');
+    const bare = createSimulation(sc);
+    startStorm(bare);
+    const s0 = bare.flowInfo.sourceAmount;
+    const veg = createSimulation(sc);
+    const N = veg.grid.N;
+    for (let j = 0; j < N; j++) {
+      for (let i = 0; i < N; i++) {
+        const deg = veg.grid.slopeDeg(i, j);
+        if (deg >= 25 && deg <= 45) veg.int.veg[j * N + i] = 1;
+      }
+    }
+    refresh(veg);
+    startStorm(veg);
+    expect(veg.flowInfo.sourceAmount).toBeLessThan(s0);
   });
 });

@@ -1,78 +1,48 @@
-// src/store/sandboxStore.js —— 单一状态源（发布-订阅），供 Preact 与 Three.js 共享。
+// src/store/sandboxStore.js —— 状态容器、撤销栈与暴雨主循环（V4 精简版）。
 import { scenarioById, RAIN_MIN, RAIN_MAX } from '../core/scenarios.js';
 import {
-  createSimulation,
-  resetSim,
-  switchLandform,
-  setRain as simSetRain,
-  paint as simPaint,
-  snapshot,
-  restore,
-  startStorm,
-  pauseStorm,
-  step,
-  readouts as simReadouts,
+  createSimulation, resetSim, setRain as simSetRain, paint as simPaint, applySculptAt,
+  rebuildSculptGrid, snapshot, restore, startStorm, pauseStorm, step, readouts as simReadouts,
   TICKS_PER_SEC,
 } from '../core/simulation.js';
-import { cycleLocale, getLocale } from '../i18n/index.js';
+import { isSculptBrush } from '../core/sculpt.js';
+import {
+  diagnoseDebris, baselineKey, getCachedBaseline, prefetchBaseline, awardBadges, getBadges,
+  markLandformVisited,
+} from '../core/assessment.js';
+import { getLocale } from '../i18n/index.js';
 import { syncRainSound } from '../audio/rainSound.js';
+import { initTheme, nextMode, createSimLoop } from './geoActions.js';
 
 const listeners = new Set();
-const MAX_UNDO = 10;
+const MAX_UNDO = 20;
 const HINT_MS = 2600;
 let sim = null;
 let undoStack = [];
-let rafId = 0;
-let lastTs = 0;
-let acc = 0;
-let strokeSnap = null;
-let strokeChanged = false;
+let stroke = null;
 let hintTimer = 0;
+let lastBaselineKey = '';
 
 let state = {
-  scenarioId: 'zhejiang_hill',
-  landformId: 'alpine',
-  rain: 85,
-  budget: 100,
-  running: false,
-  done: false,
-  brush: null,
-  viewMode: 0,
-  drawerOpen: false,
-  result: null,
-  hint: null,
-  hintVars: null,
-  progress: 0,
-  remainingSec: 0,
-  readouts: null,
-  houses: [],
-  undoDepth: 0,
-  version: 0,
-  locale: 'zh-CN',
+  scenarioId: 'zhejiang_hill', mode: 'defense', themeMode: 'system', landformId: 'alpine',
+  seed: 0, ve: 1, gridN: 129, soil: 'loam', soilZ: 2, baseVeg: 1,
+  windDirDeg: 45, windSpeed: 6, seaTemp: 20, sunHour: 12,
+  rain: 85, budget: 100, running: false, done: false, brush: null, sculptRadius: 1,
+  viewMode: 0, wireMode: 0, showContours: false, showWind: false,
+  profileOpen: false, profilePick: null, profile: { a: [-0.75, -0.35], b: [0.75, 0.35] },
+  drawerOpen: false, drawerTab: 'view', result: null, baseline: null, diagnosis: null,
+  badges: [], badgeCount: 0, newBadges: [], hint: null, hintVars: null,
+  progress: 0, remainingSec: 0, readouts: null, houses: [], hoverHouse: null,
+  undoDepth: 0, version: 0, locale: 'zh-CN',
 };
 
-function notify() {
-  for (const fn of listeners) fn(state);
-}
-
-export function subscribe(fn) {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
-}
-
-export function getState() {
-  return state;
-}
-
-export function getSim() {
-  return sim;
-}
+export function notify() { for (const fn of listeners) fn(state); }
+export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+export function getState() { return state; }
+export function getSim() { return sim; }
 
 function setHint(key, vars) {
-  if (hintTimer) {
-    clearTimeout(hintTimer);
-    hintTimer = 0;
-  }
+  if (hintTimer) { clearTimeout(hintTimer); hintTimer = 0; }
   state.hint = key;
   state.hintVars = vars || null;
   if (key && typeof setTimeout === 'function') {
@@ -85,186 +55,156 @@ function setHint(key, vars) {
   }
 }
 
-function refresh() {
+export function syncSim() {
   if (!sim) return;
-  state.scenarioId = sim.scenario.id;
-  state.landformId = sim.landformId;
-  state.rain = sim.rain;
-  state.budget = sim.budget;
-  state.running = sim.running;
-  state.done = sim.done;
-  state.version = sim.version;
-  state.progress = sim.totalSteps ? Math.min(1, sim.steps / sim.totalSteps) : 0;
-  state.remainingSec = Math.max(0, Math.ceil((sim.totalSteps - sim.steps) / TICKS_PER_SEC));
-  state.readouts = simReadouts(sim);
-  state.houses = sim.houses.map((h) => ({
-    k: h.k,
-    i: h.i,
-    j: h.j,
-    x: h.x,
-    y: h.y,
-    evacuated: h.evacuated,
-    damaged: h.damaged,
-  }));
-  state.undoDepth = undoStack.length;
-  if (sim.done && !state.result) state.result = sim.lastResult;
+  Object.assign(state, {
+    scenarioId: sim.scenario.id, mode: sim.scenario.free ? 'lab' : 'defense',
+    landformId: sim.landformId, seed: sim.seed, ve: sim.ve, gridN: sim.grid.N,
+    soil: sim.soil, soilZ: sim.soilZ, baseVeg: sim.baseVeg,
+    windDirDeg: sim.weather.windDirDeg, windSpeed: sim.weather.windSpeed, seaTemp: sim.weather.t0,
+    rain: sim.rain, budget: sim.budget, running: sim.running, done: sim.done, version: sim.version,
+    progress: sim.totalSteps ? Math.min(1, sim.steps / sim.totalSteps) : 0,
+    remainingSec: Math.max(0, Math.ceil((sim.totalSteps - sim.steps) / TICKS_PER_SEC)),
+    readouts: simReadouts(sim),
+    houses: sim.houses.map((h) => ({
+      k: h.k, i: h.i, j: h.j, x: h.x, y: h.y,
+      evacuated: h.evacuated, damaged: h.damaged, deposit: h.deposit || 0,
+    })),
+    undoDepth: undoStack.length,
+    diagnosis: sim.scenario.debris ? diagnoseDebris(sim) : { applicable: false },
+    badges: getBadges(),
+  });
+  state.badgeCount = state.badges.length;
+  const bKey = baselineKey(sim);
+  state.baseline = getCachedBaseline(sim);
+  if (bKey !== lastBaselineKey) {
+    lastBaselineKey = bKey;
+    prefetchBaseline(sim, (b) => {
+      if (sim && baselineKey(sim) === bKey) { state.baseline = b; notify(); }
+    });
+  }
+  if (sim.done && !state.result) {
+    state.result = sim.lastResult;
+    state.newBadges = awardBadges(sim.lastResult, sim.budget, sim.scenario.budget);
+    state.badges = getBadges();
+    state.badgeCount = state.badges.length;
+  }
 }
 
-function stopLoop() {
-  if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
-  rafId = 0;
-}
-
-function loop(ts) {
-  if (!sim || !sim.running) {
-    rafId = 0;
-    return;
-  }
-  const dt = Math.min(0.25, Math.max(0, (ts - lastTs) / 1000));
-  lastTs = ts;
-  acc += dt * TICKS_PER_SEC;
-  let n = 0;
-  while (acc >= 1 && n < 4 && sim.running) {
-    step(sim);
-    acc -= 1;
-    n++;
-  }
-  if (n > 0 || sim.done) {
-    refresh();
-    if (sim.done) {
-      state.result = sim.lastResult;
-      syncRainSound(0);
-      rafId = 0;
-      notify();
-      return;
-    }
+const loop = createSimLoop({
+  getSim: () => sim,
+  stepSim: step,
+  onTick: () => {
+    syncSim();
+    if (sim.done) { state.result = sim.lastResult; syncRainSound(0); }
     notify();
-  }
-  rafId = requestAnimationFrame(loop);
-}
-
-function startLoop() {
-  if (rafId || typeof requestAnimationFrame !== 'function') return;
-  lastTs = performance.now();
-  acc = 0;
-  rafId = requestAnimationFrame(loop);
-}
+  },
+});
 
 export function initStore() {
   if (sim) return state;
   sim = createSimulation(scenarioById('zhejiang_hill'));
   state.locale = getLocale();
-  refresh();
+  state.themeMode = initTheme();
+  markLandformVisited(sim.landformId);
+  syncSim();
   return state;
 }
 
-export function selectScenario(id) {
-  stopLoop();
-  strokeSnap = null;
-  strokeChanged = false;
-  sim = createSimulation(scenarioById(id));
+export function resetTransient() {
+  loop.stop();
+  stroke = null;
   undoStack = [];
-  state.brush = null;
   state.result = null;
-  state.viewMode = 0;
+  state.newBadges = [];
   setHint(null);
   syncRainSound(0);
-  refresh();
-  notify();
 }
 
-export function selectLandform(id) {
-  if (!sim || !sim.scenario.free) return;
-  stopLoop();
-  strokeSnap = null;
-  strokeChanged = false;
-  switchLandform(sim, id);
-  undoStack = [];
-  state.result = null;
-  setHint(null);
-  syncRainSound(0);
-  refresh();
+export function selectScenario(id) {
+  resetTransient();
+  sim = createSimulation(scenarioById(id));
+  markLandformVisited(sim.landformId);
+  state.brush = null;
+  state.viewMode = 0;
+  state.mode = id === 'free_sandbox' ? 'lab' : 'defense';
+  state.hoverHouse = null;
+  lastBaselineKey = '';
+  syncSim();
   notify();
 }
 
 export function setRain(r) {
   if (!sim || sim.running) return;
-  const v = Math.max(RAIN_MIN, Math.min(RAIN_MAX, Number(r) || RAIN_MIN));
-  simSetRain(sim, v);
+  simSetRain(sim, Math.max(RAIN_MIN, Math.min(RAIN_MAX, Number(r) || RAIN_MIN)));
   setHint(null);
-  refresh();
+  syncSim();
   notify();
 }
 
 export function setBrush(brush) {
   state.brush = state.brush === brush ? null : brush;
+  if (state.brush) state.profilePick = null;
   setHint(null);
   notify();
 }
-
-export function setViewMode(mode) {
-  state.viewMode = mode;
-  notify();
-}
-
-export function toggleDrawer() {
-  state.drawerOpen = !state.drawerOpen;
-  notify();
-}
-
-export function cycleLocaleAction() {
-  cycleLocale();
-  state.locale = getLocale();
-  notify();
-}
+export function setViewMode(mode) { state.viewMode = mode; notify(); }
+export function toggleDrawer() { state.drawerOpen = !state.drawerOpen; notify(); }
 
 export function beginStroke() {
   if (!sim || sim.running || !state.brush) return;
-  strokeSnap = snapshot(sim);
-  strokeChanged = false;
+  stroke = isSculptBrush(state.brush)
+    ? { kind: 'sculpt', delta: sim.sculptDelta.slice(), changed: false }
+    : { kind: 'sim', snap: snapshot(sim), changed: false };
 }
 
 export function endStroke() {
-  if (!strokeSnap) return;
-  const snap = strokeSnap;
-  const changed = strokeChanged;
-  strokeSnap = null;
-  strokeChanged = false;
-  if (!changed) return;
-  undoStack.push(snap);
+  if (!stroke) return;
+  const s = stroke;
+  stroke = null;
+  if (!s.changed) return;
+  undoStack.push(s.kind === 'sculpt' ? { kind: 'sculpt', delta: s.delta } : { kind: 'sim', snap: s.snap });
   if (undoStack.length > MAX_UNDO) undoStack.shift();
-  refresh();
+  syncSim();
   notify();
 }
 
 export function paintCell(k) {
   if (!sim || sim.running || !state.brush) return null;
-  const snap = strokeSnap ? null : snapshot(sim);
-  const res = simPaint(sim, state.brush, k);
+  const sculpt = isSculptBrush(state.brush);
+  const entry = stroke ? null : sculpt
+    ? { kind: 'sculpt', delta: sim.sculptDelta.slice() }
+    : { kind: 'sim', snap: snapshot(sim) };
+  const res = sculpt
+    ? applySculptAt(sim, state.brush, k, state.sculptRadius)
+    : simPaint(sim, state.brush, k);
   if (!res.ok) {
-    setHint(res.reason === 'budget' ? 'hint.budgetEmpty' : null);
+    if (res.reason === 'budget') setHint('hint.budgetEmpty');
     notify();
     return res;
   }
-  if (strokeSnap) {
-    strokeChanged = true;
-  } else {
-    undoStack.push(snap);
+  if (stroke) stroke.changed = true;
+  else {
+    undoStack.push(entry);
     if (undoStack.length > MAX_UNDO) undoStack.shift();
   }
   if (state.brush === 'evacuate') setHint('hint.evacuated', { n: res.count });
-  else setHint(null);
-  refresh();
+  else if (!sculpt) setHint(null);
+  syncSim();
   notify();
   return res;
 }
 
 export function undo() {
   if (!sim || sim.running || !undoStack.length) return;
-  restore(sim, undoStack.pop());
+  const e = undoStack.pop();
+  if (e.kind === 'sculpt') {
+    sim.sculptDelta.set(e.delta);
+    rebuildSculptGrid(sim);
+  } else restore(sim, e.snap);
   setHint(null);
   state.result = null;
-  refresh();
+  syncSim();
   notify();
 }
 
@@ -273,7 +213,7 @@ export function toggleStorm() {
   if (sim.running) {
     pauseStorm(sim);
     syncRainSound(0);
-    refresh();
+    syncSim();
     notify();
     return;
   }
@@ -281,33 +221,28 @@ export function toggleStorm() {
     resetSim(sim);
     undoStack = [];
     state.result = null;
+    state.newBadges = [];
   }
   startStorm(sim);
   state.result = null;
   state.brush = null;
   setHint(null);
   syncRainSound(sim.rain);
-  refresh();
+  syncSim();
   notify();
-  startLoop();
+  loop.start();
 }
 
 export function resetScene() {
   if (!sim) return;
-  stopLoop();
-  strokeSnap = null;
-  strokeChanged = false;
+  resetTransient();
   resetSim(sim);
-  undoStack = [];
-  state.result = null;
   state.brush = null;
-  setHint(null);
-  syncRainSound(0);
-  refresh();
+  state.hoverHouse = null;
+  lastBaselineKey = '';
+  syncSim();
   notify();
 }
 
-export function dismissResult() {
-  state.result = null;
-  notify();
-}
+export function dismissResult() { state.result = null; notify(); }
+export { nextMode };

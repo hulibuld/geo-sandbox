@@ -107,12 +107,13 @@ export function createHazardOverlay() {
     rainGeo.attributes.position.needsUpdate = true;
   }
 
-  function updateTongues(sim, timeSec) {
+  function updateTongues(sim, timeSec, terrain) {
     let n = 0;
     if (sim.flow && sim.flow.paths) {
       const N = sim.grid.N;
       const h = sim.flow.h;
-      const min = sim.grid.min;
+      const min = sim.datum != null ? sim.datum : sim.grid.min;
+      const ve = sim.ve || 1;
       for (const p of sim.flow.paths) {
         if (n >= PATH_MAX * TONGUE_LEN) break;
         const frontIdx = Math.min(p.cells.length - 1, Math.floor(p.front));
@@ -132,7 +133,8 @@ export function createHazardOverlay() {
           const yaw = Math.abs(dx) + Math.abs(dz) > 1e-6 ? Math.atan2(dx, dz) : 0;
           const front = idx === frontIdx;
           const pulse = front ? 1 + Math.sin(timeSec * 9 + idx) * 0.12 : 1;
-          dummy.position.set(wx, heightToY(h[c], min) + 0.012, -wy);
+          const ty = heightToY(h[c], min, ve);
+          dummy.position.set(wx, (terrain ? Math.max(ty, terrain.heightAtCell(c)) : ty) + 0.012, -wy);
           dummy.rotation.set(0, yaw, 0);
           dummy.scale.set(1.25 * pulse, 0.28 * pulse, 1.55 * pulse);
           dummy.updateMatrix();
@@ -145,7 +147,7 @@ export function createHazardOverlay() {
     tongues.instanceMatrix.needsUpdate = true;
   }
 
-  function updateSplash(sim, dt) {
+  function updateSplash(sim, dt, terrain) {
     let alive = 0;
     for (let i = 0; i < SPLASH_MAX; i++) {
       if (splashLife[i] <= 0) continue;
@@ -159,14 +161,16 @@ export function createHazardOverlay() {
     }
     if (sim.running && sim.flow && sim.flow.paths) {
       const N = sim.grid.N;
-      const min = sim.grid.min;
+      const min = sim.datum != null ? sim.datum : sim.grid.min;
+      const ve = sim.ve || 1;
       for (const p of sim.flow.paths) {
         const idx = Math.min(p.cells.length - 1, Math.floor(p.front));
         const c = p.cells[idx];
         const i = c % N;
         const j = (c / N) | 0;
         const [wx, wy] = sim.grid.toWorld(i, j);
-        const y = heightToY(sim.flow.h[c], min) + 0.03;
+        const rawY = heightToY(sim.flow.h[c], min, ve);
+        const y = (terrain ? Math.max(rawY, terrain.heightAtCell(c)) : rawY) + 0.03;
         for (let q = 0; q < 3; q++) {
           const s = splashCursor;
           splashCursor = (splashCursor + 1) % SPLASH_MAX;
@@ -186,10 +190,10 @@ export function createHazardOverlay() {
     splashGeo.attributes.position.needsUpdate = true;
   }
 
-  function update(sim, state, dt, timeSec) {
+  function update(sim, state, dt, timeSec, terrain) {
     updateRain(sim, dt);
-    updateTongues(sim, timeSec || 0);
-    updateSplash(sim, dt);
+    updateTongues(sim, timeSec || 0, terrain);
+    updateSplash(sim, dt, terrain);
   }
 
   function dispose() {

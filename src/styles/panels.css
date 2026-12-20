@@ -1,0 +1,209 @@
+/* src/styles/panels.css —— 硬朗仪器面板、测绘工作台、剖面与评估报告样式。 */
+.panel-box {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 2px;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.18);
+}
+
+.pro-wrap {
+  position: fixed;
+  right: 12px;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  z-index: 12;
+}
+.pro-buttons { display: flex; align-items: center; gap: 6px; }
+.drawer-toggle { font-size: 13px; }
+.locale-pill { font-size: 13px; min-width: 42px; padding: 7px 10px; }
+.pro-drawer {
+  box-sizing: border-box;
+  width: min(300px, calc(100vw - 24px));
+  max-height: calc(100vh - 120px);
+  overflow: auto;
+  padding: 12px;
+  border-radius: 2px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: slide-in-right 0.16s ease-out;
+}
+@keyframes slide-in-right {
+  from { opacity: 0; transform: translateX(8px); }
+  to { opacity: 1; transform: none; }
+}
+.pro-drawer section { display: flex; flex-direction: column; gap: 8px; }
+.pro-drawer h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+  font-family: var(--font-mono);
+  border-bottom: 1px solid var(--border-soft);
+  padding-bottom: 4px;
+}
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.seg-btn { font-size: 12px; padding: 6px 4px; }
+.readouts { margin: 0; display: grid; gap: 5px; }
+.readouts div { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; }
+.readouts dt { color: var(--muted); }
+.readouts dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.citations-toggle { text-align: left; font-size: 12px; padding: 7px 9px; }
+.citations { font-size: 11px; color: var(--muted); line-height: 1.5; }
+.citations p { margin: 6px 0; }
+.citations ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.citations li { display: flex; flex-direction: column; gap: 1px; }
+.citations strong, .citations a { color: var(--ink); font-weight: 500; text-decoration: underline; }
+
+/* 评估报告弹窗 */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 12, 14, 0.66);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  z-index: 30;
+  animation: backdrop-fade 0.16s ease;
+}
+@keyframes backdrop-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.modal-card {
+  box-sizing: border-box;
+  width: min(520px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 18px;
+  border-radius: 2px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.24);
+  animation: modal-pop 0.18s ease-out;
+}
+@keyframes modal-pop {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.modal-card h2 { margin: 0 0 4px; font-size: 17px; font-family: var(--font-serif); }
+.result-sub { margin: 0 0 12px; color: var(--muted); font-size: 12px; font-family: var(--font-mono); }
+.result-stats { margin: 0 0 10px; display: grid; gap: 6px; }
+.result-stats div { display: flex; gap: 16px; flex-wrap: wrap; }
+.result-stats dt, .result-stats dd { margin: 0; font-size: 13px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.goal {
+  margin: 0 0 10px;
+  padding: 7px 9px;
+  border-radius: 2px;
+  border: 1.5px solid var(--border);
+  font-size: 13px;
+}
+.goal.is-pass { border-color: var(--ok); color: var(--ok); background: var(--surface-2); }
+.goal.is-fail { border-color: var(--accent); color: var(--accent); background: var(--surface-2); }
+.conclusion { margin: 0 0 14px; font-size: 13px; line-height: 1.65; color: var(--ink); }
+.modal-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.modal-actions .btn-mech { flex: 1; }
+
+/* 民居悬停读数浮标 */
+.hover-tip {
+  position: fixed;
+  left: 12px;
+  bottom: 78px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  z-index: 15;
+  pointer-events: none;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 2px;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.18);
+}
+
+/* 三页签测绘工作台 */
+.drawer-tabs { display: flex; flex-direction: column; gap: 10px; }
+.tab-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.tab-btn { font-size: 12px; padding: 6px 4px; }
+.tab-body { display: flex; flex-direction: column; gap: 12px; }
+.tab-body section { display: flex; flex-direction: column; gap: 8px; }
+.toggle-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.ctl-row { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); font-family: var(--font-mono); }
+.ctl-row input[type="range"] { width: 100%; accent-color: var(--accent); }
+.geo-note { margin: 0; font-size: 11px; color: var(--warn); }
+.crit-box { border: 1px solid var(--border-soft); border-radius: 2px; padding: 7px 8px; display: flex; flex-direction: column; gap: 5px; }
+.crit-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; }
+.crit-head b { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.crit-rule { margin: 0; font-size: 11px; color: var(--muted); line-height: 1.45; }
+.crit-row { display: grid; grid-template-columns: 10px 1fr auto; gap: 6px; align-items: center; font-size: 11px; }
+.crit-row b { font-weight: 500; color: var(--muted); font-family: var(--font-mono); }
+.light { width: 8px; height: 8px; border-radius: 2px; border: 1px solid var(--border); background: var(--surface-2); display: inline-block; }
+.light.is-on { background: var(--ok); border-color: var(--ok); }
+
+/* 评估报告：评级、基线、民居明细、勋章 */
+.grade-box { display: flex; align-items: baseline; gap: 8px; padding: 8px 10px; margin: 0 0 10px; border: 1.5px solid var(--border); border-radius: 2px; background: var(--surface-2); }
+.grade-letter { font-size: 30px; line-height: 1; font-family: var(--font-serif); }
+.grade-S .grade-letter, .grade-A .grade-letter { color: var(--ok); }
+.grade-B .grade-letter { color: var(--warn); }
+.grade-C .grade-letter { color: var(--accent); }
+.grade-label { font-size: 11px; color: var(--muted); font-family: var(--font-mono); }
+.grade-text { font-size: 13px; }
+.baseline-line { margin: 0 0 10px; font-size: 12px; color: var(--muted); font-family: var(--font-mono); }
+.house-detail, .badge-box { margin: 0 0 10px; font-size: 12px; }
+.house-detail h3, .badge-box h3 { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.house-detail ul { margin: 0; padding-left: 16px; display: grid; gap: 2px; font-family: var(--font-mono); }
+.house-detail p { margin: 0; color: var(--muted); }
+.badge-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.badge-chip { font-size: 11px; padding: 3px 7px; border: 1px solid var(--border-soft); border-radius: 2px; color: var(--muted); }
+.badge-chip.is-on { border-color: var(--ok); color: var(--ok); background: var(--surface-2); }
+.new-badge { margin: 5px 0 0; color: var(--ok); font-size: 11px; }
+
+/* A–B 剖面面板 */
+.profile-panel {
+  box-sizing: border-box;
+  position: fixed;
+  left: 12px;
+  bottom: 112px;
+  width: 304px;
+  padding: 10px;
+  z-index: 11;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  animation: slide-in-right 0.16s ease-out;
+}
+.profile-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.profile-head h2 { margin: 0; font-size: 12px; font-family: var(--font-mono); color: var(--muted); }
+.profile-canvas { display: block; border: 1px solid var(--border-soft); background: var(--surface-2); }
+.profile-stats { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; font-family: var(--font-mono); color: var(--muted); }
+.profile-actions { display: flex; align-items: center; gap: 8px; }
+.profile-hint { font-size: 11px; color: var(--accent); }
+
+/* 指北针与动态比例尺 */
+.carto-overlay { position: fixed; left: 12px; bottom: 12px; z-index: 9; display: flex; align-items: flex-end; gap: 8px; pointer-events: none; }
+.compass-dial { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
+.compass-ring { fill: none; stroke: var(--border-soft); stroke-width: 1; }
+.compass-north { fill: var(--accent); }
+.compass-south { fill: var(--muted); }
+.compass-label { fill: var(--ink); font-size: 9px; font-family: var(--font-mono); font-weight: 700; }
+.compass-pin { fill: var(--ink); }
+.scale-box { display: flex; flex-direction: column; gap: 2px; padding: 4px 7px; background: var(--surface); border: 1.5px solid var(--border); border-radius: 2px; }
+.scale-bar { height: 5px; min-width: 18px; background: var(--ink); }
+.scale-label { font-size: 10px; font-family: var(--font-mono); color: var(--ink); }
+
+@media (max-width: 819px) {
+  .carto-overlay { display: none; }
+  .profile-panel { bottom: 150px; width: min(304px, calc(100vw - 16px)); left: 8px; }
+}
+@media (max-width: 640px) {
+  .pro-drawer { width: calc(100vw - 16px); max-height: calc(100vh - 150px); }
+  .modal-card { padding: 14px; }
+  .profile-canvas { width: 100% !important; }
+}

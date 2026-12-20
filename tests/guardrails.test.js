@@ -82,9 +82,9 @@ describe('guardrails', () => {
     expect(bad).toEqual([]);
   });
 
-  it('三语词典 key 完全对齐、无空值、无 HTML、≤65 个 key', () => {
+  it('三语词典 key 完全对齐、无空值、无 HTML、≤180 个 key', () => {
     const base = Object.keys(DICT['zh-CN']).sort();
-    expect(base.length).toBeLessThanOrEqual(65);
+    expect(base.length).toBeLessThanOrEqual(180);
     for (const loc of LOCALES) {
       expect(Object.keys(DICT[loc]).sort(), loc).toEqual(base);
       for (const k of base) {
@@ -93,8 +93,30 @@ describe('guardrails', () => {
         expect(/<[^>]*>/.test(v), `${loc}:${k}`).toBe(false);
       }
     }
-    expect(lineCount('src/i18n/dict.js')).toBeLessThanOrEqual(200);
+    for (const f of ['src/i18n/zh-CN.js', 'src/i18n/zh-TW.js', 'src/i18n/en.js']) {
+      expect(lineCount(f), f).toBeLessThanOrEqual(260);
+    }
+    expect(lineCount('src/i18n/dict.js')).toBeLessThanOrEqual(40);
     expect(lineCount('src/i18n/index.js')).toBeLessThanOrEqual(50);
+  });
+
+  it('测绘仪器 CSS 红线：无 backdrop-filter、圆角不超过 3px', () => {
+    const cssFiles = walk(join(SRC, 'styles')).filter((p) => p.endsWith('.css'));
+    expect(cssFiles.length).toBeGreaterThan(0);
+    for (const p of cssFiles) {
+      const text = readFileSync(p, 'utf8');
+      expect(/backdrop-filter/i.test(text), p).toBe(false);
+      for (const m of text.matchAll(/border-radius\s*:\s*([^;]+)/g)) {
+        const raw = m[1].trim();
+        const px = raw.match(/^(\d+(?:\.\d+)?)px$/);
+        const zero = raw === '0';
+        expect(zero || (px && Number(px[1]) <= 3), `${p}: ${raw}`).toBe(true);
+      }
+    }
+  });
+
+  it('terrainShader.js 不超过 250 行', () => {
+    expect(lineCount('src/scene/terrainShader.js')).toBeLessThanOrEqual(250);
   });
 
   it('非冻结区新建文件不超过 350 行', () => {

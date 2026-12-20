@@ -1,4 +1,4 @@
-// src/scene/PropsLayer.js —— InstancedMesh 参照物：松树、村落民居、挡土墙与生长/受损动效。
+// src/scene/PropsLayer.js —— InstancedMesh 参照物：松树、村落民居、挡土墙、搬迁标旗与动效。
 import {
   Group,
   InstancedMesh,
@@ -20,7 +20,6 @@ const TREE_HEX = [0x275b34, 0x32703d, 0x1f4c2c];
 const HOUSE_HEX = [0xe8e4da, 0xd9d2c3, 0xd8c3a5];
 const FLASH_HEX = [0xe84141, 0xff8a3d];
 const FINAL_DMG = new Color(0x8f2a2a);
-const EVAC = new Color(0x9fd9b8);
 const TREE_COLORS = TREE_HEX.map((h) => new Color(h));
 const HOUSE_COLORS = HOUSE_HEX.map((h) => new Color(h));
 const FLASH_COLORS = FLASH_HEX.map((h) => new Color(h));
@@ -56,21 +55,60 @@ function makeHouseGeometry() {
   return mergeGeometries([body, roof]);
 }
 
+// 搬迁原址：浅灰虚框地基 + 垂直标杆 + 翠绿三角旗。
+function makeEvacBaseGeometry() {
+  const parts = [];
+  const S = 0.045;
+  const T = 0.004;
+  const L = 0.014;
+  const seg = (2 * S) / 3;
+  for (const z of [-S, S]) {
+    for (let t = 0; t < 3; t++) {
+      const g = new BoxGeometry(L, 0.003, T);
+      g.translate(-S + t * seg + (seg - L) / 2, 0.0015, z);
+      parts.push(g);
+    }
+  }
+  for (const x of [-S, S]) {
+    for (let t = 0; t < 3; t++) {
+      const g = new BoxGeometry(T, 0.003, L);
+      g.translate(x, 0.0015, -S + t * seg + (seg - L) / 2);
+      parts.push(g);
+    }
+  }
+  return mergeGeometries(parts);
+}
+
+function makeEvacFlagGeometry() {
+  const pole = new CylinderGeometry(0.003, 0.003, 0.11, 5);
+  pole.translate(0, 0.055, 0);
+  const flag = new ConeGeometry(0.016, 0.036, 3);
+  flag.rotateZ(-Math.PI / 2);
+  flag.translate(0.022, 0.096, 0);
+  return mergeGeometries([pole, flag]);
+}
+
 export function createPropsLayer() {
   const group = new Group();
   const treeGeo = makeTreeGeometry();
   const houseGeo = makeHouseGeometry();
   const wallGeo = new BoxGeometry(0.056, 0.034, 0.024);
   wallGeo.translate(0, 0.017, 0);
+  const evacBaseGeo = makeEvacBaseGeometry();
+  const evacFlagGeo = makeEvacFlagGeometry();
 
   const treeMat = new MeshLambertMaterial({ color: 0xffffff });
   const houseMat = new MeshLambertMaterial({ color: 0xffffff });
   const wallMat = new MeshLambertMaterial({ color: 0x9aa1a8 });
+  const evacBaseMat = new MeshLambertMaterial({ color: 0xb9bec4 });
+  const evacFlagMat = new MeshLambertMaterial({ color: 0x2fa35a });
 
   const trees = new InstancedMesh(treeGeo, treeMat, TREE_MAX);
   const houses = new InstancedMesh(houseGeo, houseMat, HOUSE_MAX);
   const walls = new InstancedMesh(wallGeo, wallMat, WALL_MAX);
-  for (const m of [trees, houses, walls]) {
+  const evacBase = new InstancedMesh(evacBaseGeo, evacBaseMat, HOUSE_MAX);
+  const evacFlag = new InstancedMesh(evacFlagGeo, evacFlagMat, HOUSE_MAX);
+  for (const m of [trees, houses, walls, evacBase, evacFlag]) {
     m.instanceMatrix.setUsage(DynamicDrawUsage);
     m.castShadow = true;
     m.receiveShadow = true;
@@ -104,20 +142,22 @@ export function createPropsLayer() {
     return Math.atan2(-gx, -gz);
   }
 
-  function update(sim, state, nowSec) {
+  function update(sim, state, nowSec, terrain) {
     const changed = sim.version !== lastV || sim.steps !== lastS;
     if (!changed && animSettled) return;
     lastV = sim.version;
     lastS = sim.steps;
     let maxEnd = 0;
     const N = sim.grid.N;
-    const datum = sim.grid.min;
+    const datum = sim.datum != null ? sim.datum : sim.grid.min;
+    const ve = sim.ve || 1;
     const data = sim.workGrid ? sim.workGrid.data : sim.grid.data;
+    const cellY = (k) => (terrain ? terrain.heightAtCell(k) : heightToY(data[k], datum, ve));
 
     let ti = 0;
-    const veg = sim.int.veg;
-    for (let k = 0; k < veg.length && ti < TREE_MAX; k++) {
-      if (!veg[k]) continue;
+    const centers = sim.int.treeCenter || sim.int.veg;
+    for (let k = 0; k < centers.length && ti < TREE_MAX; k++) {
+      if (!centers[k]) continue;
       const i = k % N;
       const j = (k / N) | 0;
       const [wx, wy] = sim.grid.toWorld(i, j);
@@ -132,7 +172,7 @@ export function createPropsLayer() {
         sc *= easeOutBack(Math.max(0, age) / 0.35);
         maxEnd = Math.max(maxEnd, born + 0.35);
       }
-      dummy.position.set(wx, heightToY(data[k], datum), -wy);
+      dummy.position.set(wx, cellY(k), -wy);
       dummy.rotation.set(0, hash01(k, 9) * 6.28, 0);
       dummy.scale.set(sc, sc, sc);
       dummy.updateMatrix();
@@ -145,11 +185,25 @@ export function createPropsLayer() {
     if (trees.instanceColor) trees.instanceColor.needsUpdate = true;
 
     const hs = sim.houses;
+    let ei = 0;
     for (let idx = 0; idx < hs.length && idx < HOUSE_MAX; idx++) {
       const h = hs[idx];
-      const y = heightToY(data[h.k], datum);
+      const y = cellY(h.k);
       const yaw = (hash01(h.k, 7) - 0.5) * 0.87;
-      if (h.damaged) {
+      if (h.evacuated) {
+        dmgAt.delete(h.k);
+        dummy.position.set(h.x, y, -h.y);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(0, 0, 0);
+        dummy.updateMatrix();
+        houses.setMatrixAt(idx, dummy.matrix);
+        dummy.position.set(h.x, y, -h.y);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        evacBase.setMatrixAt(ei, dummy.matrix);
+        evacFlag.setMatrixAt(ei, dummy.matrix);
+        ei++;
+      } else if (h.damaged) {
         let at = dmgAt.get(h.k);
         if (at === undefined) {
           at = nowSec;
@@ -168,26 +222,25 @@ export function createPropsLayer() {
         } else {
           houses.setColorAt(idx, FINAL_DMG);
         }
+        dummy.updateMatrix();
+        houses.setMatrixAt(idx, dummy.matrix);
       } else {
         dmgAt.delete(h.k);
-        if (h.evacuated) {
-          dummy.position.set(h.x, y, -h.y);
-          dummy.rotation.set(0, yaw, 0);
-          dummy.scale.set(0.82, 0.82, 0.82);
-          houses.setColorAt(idx, EVAC);
-        } else {
-          dummy.position.set(h.x, y, -h.y);
-          dummy.rotation.set(0, yaw, 0);
-          dummy.scale.set(1, 1, 1);
-          houses.setColorAt(idx, HOUSE_COLORS[Math.floor(hash01(h.k, 11) * 3) % 3]);
-        }
+        dummy.position.set(h.x, y, -h.y);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        houses.setColorAt(idx, HOUSE_COLORS[Math.floor(hash01(h.k, 11) * 3) % 3]);
+        dummy.updateMatrix();
+        houses.setMatrixAt(idx, dummy.matrix);
       }
-      dummy.updateMatrix();
-      houses.setMatrixAt(idx, dummy.matrix);
     }
     houses.count = hs.length;
     houses.instanceMatrix.needsUpdate = true;
     if (houses.instanceColor) houses.instanceColor.needsUpdate = true;
+    evacBase.count = ei;
+    evacFlag.count = ei;
+    evacBase.instanceMatrix.needsUpdate = true;
+    evacFlag.instanceMatrix.needsUpdate = true;
 
     let wi = 0;
     const wall = sim.int.wall;
@@ -207,7 +260,7 @@ export function createPropsLayer() {
         sc = easeOutBack(Math.max(0, age) / 0.35);
         maxEnd = Math.max(maxEnd, born + 0.35);
       }
-      dummy.position.set(wx, heightToY(sim.grid.data[k], datum), -wy);
+      dummy.position.set(wx, cellY(k), -wy);
       dummy.rotation.set(0, wallYaw(sim.grid, k), 0);
       dummy.scale.set(sc, sc, sc);
       dummy.updateMatrix();
@@ -221,15 +274,9 @@ export function createPropsLayer() {
   }
 
   function dispose() {
-    treeGeo.dispose();
-    houseGeo.dispose();
-    wallGeo.dispose();
-    treeMat.dispose();
-    houseMat.dispose();
-    wallMat.dispose();
-    trees.dispose();
-    houses.dispose();
-    walls.dispose();
+    for (const g of [treeGeo, houseGeo, wallGeo, evacBaseGeo, evacFlagGeo]) g.dispose();
+    for (const m of [treeMat, houseMat, wallMat, evacBaseMat, evacFlagMat]) m.dispose();
+    for (const m of [trees, houses, walls, evacBase, evacFlag]) m.dispose();
   }
 
   return { group, update, dispose };
