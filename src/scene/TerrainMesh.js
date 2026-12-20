@@ -1,5 +1,5 @@
 // src/scene/TerrainMesh.js —— 动态按 grid.N 构建地形网格、高度更新与射线笔刷拾取。
-import { BufferGeometry, BufferAttribute, Mesh } from 'three';
+import { BufferGeometry, BufferAttribute, Mesh, ShadowMaterial, DoubleSide } from 'three';
 
 export const HEIGHT_SCALE = 2.5 / 2000;
 const XZ_HALF = 1;
@@ -41,6 +41,7 @@ export function createTerrainMesh(grid, material) {
   const aHazard = new Float32Array(total);
   const aVeg = new Float32Array(total);
   const aOverlay = new Float32Array(total);
+  aVeg.fill(-1, topCount);
   const indices = new Uint32Array(6 * (N - 1) * (N - 1) + 24 * (N - 1));
   const datum = grid.min;
   const skirtMap = new Int32Array(skirtCount).fill(-1);
@@ -119,6 +120,14 @@ export function createTerrainMesh(grid, material) {
   geometry.setIndex(new BufferAttribute(indices, 1));
   const mesh = new Mesh(geometry, material);
   mesh.frustumCulled = false;
+  const shadowMat = new ShadowMaterial({ opacity: 0.26, side: DoubleSide });
+  shadowMat.polygonOffset = true;
+  shadowMat.polygonOffsetFactor = -1;
+  const shadow = new Mesh(geometry, shadowMat);
+  shadow.receiveShadow = true;
+  shadow.renderOrder = 1;
+  shadow.frustumCulled = false;
+  mesh.add(shadow);
 
   function refreshNormals(data) {
     const out = [0, 0, 0];
@@ -168,6 +177,7 @@ export function createTerrainMesh(grid, material) {
   }
 
   function dispose() {
+    shadowMat.dispose();
     geometry.dispose();
   }
 

@@ -19,11 +19,15 @@ import { syncRainSound } from '../audio/rainSound.js';
 
 const listeners = new Set();
 const MAX_UNDO = 10;
+const HINT_MS = 2600;
 let sim = null;
 let undoStack = [];
 let rafId = 0;
 let lastTs = 0;
 let acc = 0;
+let strokeSnap = null;
+let strokeChanged = false;
+let hintTimer = 0;
 
 let state = {
   scenarioId: 'zhejiang_hill',
@@ -37,6 +41,9 @@ let state = {
   drawerOpen: false,
   result: null,
   hint: null,
+  hintVars: null,
+  progress: 0,
+  remainingSec: 0,
   readouts: null,
   houses: [],
   undoDepth: 0,
@@ -61,6 +68,23 @@ export function getSim() {
   return sim;
 }
 
+function setHint(key, vars) {
+  if (hintTimer) {
+    clearTimeout(hintTimer);
+    hintTimer = 0;
+  }
+  state.hint = key;
+  state.hintVars = vars || null;
+  if (key && typeof setTimeout === 'function') {
+    hintTimer = setTimeout(() => {
+      hintTimer = 0;
+      state.hint = null;
+      state.hintVars = null;
+      notify();
+    }, HINT_MS);
+  }
+}
+
 function refresh() {
   if (!sim) return;
   state.scenarioId = sim.scenario.id;
@@ -70,6 +94,8 @@ function refresh() {
   state.running = sim.running;
   state.done = sim.done;
   state.version = sim.version;
+  state.progress = sim.totalSteps ? Math.min(1, sim.steps / sim.totalSteps) : 0;
+  state.remainingSec = Math.max(0, Math.ceil((sim.totalSteps - sim.steps) / TICKS_PER_SEC));
   state.readouts = simReadouts(sim);
   state.houses = sim.houses.map((h) => ({
     k: h.k,
@@ -103,15 +129,17 @@ function loop(ts) {
     acc -= 1;
     n++;
   }
-  refresh();
-  if (sim.done) {
-    state.result = sim.lastResult;
-    syncRainSound(0);
-    rafId = 0;
+  if (n > 0 || sim.done) {
+    refresh();
+    if (sim.done) {
+      state.result = sim.lastResult;
+      syncRainSound(0);
+      rafId = 0;
+      notify();
+      return;
+    }
     notify();
-    return;
   }
-  notify();
   rafId = requestAnimationFrame(loop);
 }
 
@@ -132,12 +160,14 @@ export function initStore() {
 
 export function selectScenario(id) {
   stopLoop();
+  strokeSnap = null;
+  strokeChanged = false;
   sim = createSimulation(scenarioById(id));
   undoStack = [];
   state.brush = null;
   state.result = null;
-  state.hint = null;
   state.viewMode = 0;
+  setHint(null);
   syncRainSound(0);
   refresh();
   notify();
@@ -146,10 +176,12 @@ export function selectScenario(id) {
 export function selectLandform(id) {
   if (!sim || !sim.scenario.free) return;
   stopLoop();
+  strokeSnap = null;
+  strokeChanged = false;
   switchLandform(sim, id);
   undoStack = [];
   state.result = null;
-  state.hint = null;
+  setHint(null);
   syncRainSound(0);
   refresh();
   notify();
@@ -159,14 +191,14 @@ export function setRain(r) {
   if (!sim || sim.running) return;
   const v = Math.max(RAIN_MIN, Math.min(RAIN_MAX, Number(r) || RAIN_MIN));
   simSetRain(sim, v);
-  state.hint = null;
+  setHint(null);
   refresh();
   notify();
 }
 
 export function setBrush(brush) {
   state.brush = state.brush === brush ? null : brush;
-  state.hint = null;
+  setHint(null);
   notify();
 }
 
@@ -186,18 +218,42 @@ export function cycleLocaleAction() {
   notify();
 }
 
+export function beginStroke() {
+  if (!sim || sim.running || !state.brush) return;
+  strokeSnap = snapshot(sim);
+  strokeChanged = false;
+}
+
+export function endStroke() {
+  if (!strokeSnap) return;
+  const snap = strokeSnap;
+  const changed = strokeChanged;
+  strokeSnap = null;
+  strokeChanged = false;
+  if (!changed) return;
+  undoStack.push(snap);
+  if (undoStack.length > MAX_UNDO) undoStack.shift();
+  refresh();
+  notify();
+}
+
 export function paintCell(k) {
   if (!sim || sim.running || !state.brush) return null;
-  const snap = snapshot(sim);
+  const snap = strokeSnap ? null : snapshot(sim);
   const res = simPaint(sim, state.brush, k);
   if (!res.ok) {
-    state.hint = res.reason === 'budget' ? 'hint.budgetEmpty' : null;
+    setHint(res.reason === 'budget' ? 'hint.budgetEmpty' : null);
     notify();
     return res;
   }
-  undoStack.push(snap);
-  if (undoStack.length > MAX_UNDO) undoStack.shift();
-  state.hint = state.brush === 'evacuate' ? 'hint.evacuated' : null;
+  if (strokeSnap) {
+    strokeChanged = true;
+  } else {
+    undoStack.push(snap);
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+  }
+  if (state.brush === 'evacuate') setHint('hint.evacuated', { n: res.count });
+  else setHint(null);
   refresh();
   notify();
   return res;
@@ -206,7 +262,7 @@ export function paintCell(k) {
 export function undo() {
   if (!sim || sim.running || !undoStack.length) return;
   restore(sim, undoStack.pop());
-  state.hint = null;
+  setHint(null);
   state.result = null;
   refresh();
   notify();
@@ -228,8 +284,8 @@ export function toggleStorm() {
   }
   startStorm(sim);
   state.result = null;
-  state.hint = null;
   state.brush = null;
+  setHint(null);
   syncRainSound(sim.rain);
   refresh();
   notify();
@@ -239,11 +295,13 @@ export function toggleStorm() {
 export function resetScene() {
   if (!sim) return;
   stopLoop();
+  strokeSnap = null;
+  strokeChanged = false;
   resetSim(sim);
   undoStack = [];
   state.result = null;
-  state.hint = null;
   state.brush = null;
+  setHint(null);
   syncRainSound(0);
   refresh();
   notify();
