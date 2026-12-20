@@ -43,7 +43,11 @@ export default function TopHud({ state }) {
         ))}
       </div>
       <div class="stat-row">
-        <div class={'stat houses' + (alertKey ? ' is-alert' : '')} key={'house-' + alertKey}>
+        <div
+          class={'stat houses' + (alertKey ? ' is-alert' : '')}
+          key={'house-' + alertKey}
+          onAnimationEnd={() => alertKey && setAlertKey(0)}
+        >
           <span>{t('hud.houses', { safe, total })}</span>
         </div>
         <div class="stat budget">
