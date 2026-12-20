@@ -38,7 +38,20 @@ export default function App() {
     const sm = createSceneManager(canvas);
     smRef.current = sm;
     sm.start();
-    const onResize = () => { sm.resize(); clampWindows(); };
+    const hud = document.querySelector('.top-hud');
+    const dock = document.querySelector('.bottom-dock');
+    const syncBars = () => {
+      const root = document.documentElement;
+      if (hud) root.style.setProperty('--hud-h', `${hud.offsetHeight}px`);
+      if (dock) root.style.setProperty('--dock-h', `${dock.offsetHeight}px`);
+    };
+    syncBars();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncBars) : null;
+    if (ro) {
+      if (hud) ro.observe(hud);
+      if (dock) ro.observe(dock);
+    }
+    const onResize = () => { sm.resize(); clampWindows(); syncBars(); };
     window.addEventListener('resize', onResize);
     const onKey = (e) => {
       if (isTyping(e)) return;
@@ -105,6 +118,7 @@ export default function App() {
     return () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKey);
+      if (ro) ro.disconnect();
       sm.dispose();
       smRef.current = null;
     };

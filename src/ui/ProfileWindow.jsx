@@ -162,7 +162,7 @@ export default function ProfileWindow() {
       </div>
       <div class="btn-row">
         <button type="button" class="btn btn-mini" onClick={beginProfilePick}>{t('profile.pickA')}</button>
-        <button type="button" class="btn btn-mini" onClick={() => setProfile([-0.75, -0.35], [0.75, 0.35])}>{t('profile.reset')}</button>
+        <button type="button" class="btn btn-mini" onClick={() => setProfile([-0.72, 0.42], [-0.08, -0.42])}>{t('profile.reset')}</button>
       </div>
       {s.profilePick && <p class="win-hint">{s.profilePick === 'a' ? t('profile.pickA') : t('profile.pickB')}</p>}
     </div>

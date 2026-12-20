@@ -1,25 +1,27 @@
-/* src/styles/windows.css —— 悬浮窗外壳与 2D 等高线 / 剖面 / 阈值 / 钻孔 / 图层 / 方案窗内部控件。 */
-.float-win {
-  position: fixed; background: var(--panel); border: 1px solid var(--line);
-  border-radius: var(--radius); box-shadow: var(--shadow); display: flex; flex-direction: column;
-  overflow: hidden;
+/* src/styles/windows.css —— 右侧滑出侧栏与 2D 等高线 / 剖面 / 阈值 / 钻孔 / 图层 / 方案面板内部控件。 */
+.side-panel {
+  position: fixed; top: var(--hud-h); right: 0; bottom: 0; z-index: 18;
+  max-width: 94vw; background: var(--panel); border-left: 1px solid var(--line);
+  box-shadow: -6px 0 18px rgba(0, 0, 0, 0.14); display: flex; flex-direction: column;
+  animation: side-in 180ms ease-out;
 }
-.float-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 6px;
-  padding: 5px 6px 5px 9px; background: var(--panel-2); border-bottom: 1px solid var(--line);
-  cursor: move; touch-action: none; user-select: none;
+@keyframes side-in {
+  from { transform: translateX(18px); opacity: 0.5; }
+  to { transform: translateX(0); opacity: 1; }
 }
-.float-head h3 { font-size: 12px; letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.float-actions { display: flex; gap: 2px; }
+.side-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 7px 8px 7px 11px; background: var(--panel-2); border-bottom: 1px solid var(--line);
+}
+.side-head h3 { font-size: 13px; letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-body { padding: 10px 10px calc(var(--dock-h) + 12px); overflow: auto; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+.side-panel section h4 { font-size: 12px; margin-bottom: 4px; color: var(--ink); border-left: 2px solid var(--accent); padding-left: 5px; }
 .icon-btn {
-  width: 22px; height: 20px; display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid var(--line); background: var(--panel); border-radius: var(--radius);
-  cursor: pointer; font-size: 12px; line-height: 1; color: var(--ink-2);
+  cursor: pointer; font-size: 13px; line-height: 1; color: var(--ink-2);
 }
 .icon-btn:hover { border-color: var(--ink-2); color: var(--ink); }
-.float-body { padding: 8px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
-.float-win.is-collapsed .float-body { display: none; }
-.float-win section h4 { font-size: 12px; margin-bottom: 4px; color: var(--ink); border-left: 2px solid var(--accent); padding-left: 5px; }
 .win-hint { font-size: 11px; color: var(--muted); line-height: 1.5; }
 
 .btn {

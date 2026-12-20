@@ -16,6 +16,16 @@ export function createSceneLayers(scene, material) {
   let overlayBuf = null;
   let attrSig = '';
 
+  // 真实层材质基调：每种地貌一组土色 / 岩色（不是分层设色，只区分岩土材质）。
+  const TONES = {
+    terrace: ['#8a6a4a', '#8e7c67'], alpine: ['#7c6d5a', '#8b8781'],
+    karst: ['#968f7e', '#aaa69a'], volcano: ['#5f574f', '#4f4a46'],
+    coast: ['#b3a17d', '#968f84'], plain: ['#8f7b5c', '#928a7e'],
+    dune: ['#c8b083', '#b49e79'],
+  };
+  // 丘陵梯田的物理地形含 20 m 等高台阶，渲染层用强低通把它抹成圆润缓丘。
+  const SMOOTH_PASSES = { terrace: 80 };
+
   // 地表属性：植被覆盖、湿度、失稳红区与明渠着色（供着色器真实层使用）。
   const VEG_LANDFORM = { dune: 0.12, volcano: 0.34, alpine: 0.62, karst: 0.86, coast: 0.7, plain: 1, terrace: 1 };
   const MOIST_LANDFORM = { dune: 0.12, volcano: 0.4, alpine: 0.62, coast: 0.85, karst: 0.8, plain: 0.95, terrace: 0.9 };
@@ -115,7 +125,7 @@ export function createSceneLayers(scene, material) {
     let rebuilt = false;
     if (nextKey !== key) {
       disposeTerrain();
-      terrain = createTerrainMesh(sim.grid, material, sim.ve);
+      terrain = createTerrainMesh(sim.grid, material, sim.ve, { smoothPasses: SMOOTH_PASSES[sim.landformId] || 8 });
       scene.add(terrain.mesh);
       key = nextKey;
       lastVersion = -1;
@@ -124,7 +134,7 @@ export function createSceneLayers(scene, material) {
       rebuilt = true;
     }
     const geomChanged = sim.version !== lastVersion || sim.ve !== lastVe;
-    terrain.updateHeights(sim.grid.data, sim.ve, sim.int);
+    if (geomChanged || rebuilt) terrain.updateHeights(sim.grid.data, sim.ve, sim.int);
     fillAttrs(sim, terrain);
     const view = state.viewMode | 0;
     const wxKey = `${sim.weather.t0}|${sim.rain}|${sim.weather.windDirDeg}`;
@@ -136,6 +146,9 @@ export function createSceneLayers(scene, material) {
     lastVersion = sim.version;
     lastVe = sim.ve;
     const u = material.uniforms;
+    const tone = TONES[sim.landformId] || TONES.alpine;
+    u.uSoil.value.set(tone[0]);
+    u.uRock.value.set(tone[1]);
     u.uLayer.value = view;
     u.uStorm.value = sim.running ? 1 : (sim.done ? 0.35 : 0);
     u.uTime.value = nowSec;

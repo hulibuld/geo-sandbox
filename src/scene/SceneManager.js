@@ -18,7 +18,7 @@ import * as store from '../store/sandboxStore.js';
 import * as act from '../store/geoActions.js';
 
 export const cartoState = { metersPerPx: 1, azimuth: 0, zoom: 1, distance: 4 };
-export const viewBridge = { project: null, getSize: () => ({ W: 1, H: 1 }) };
+export const viewBridge = { project: null, heightAt: null, getSize: () => ({ W: 1, H: 1 }) };
 
 export function createSceneManager(canvas) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
@@ -88,24 +88,76 @@ export function createSceneManager(canvas) {
     camera.updateProjectionMatrix();
   }
 
+  // 解析式地形拾取：沿射线步进 + 二分，比逐三角形求交快一个量级，拖动时跟手。
   function pointerCell(e) {
+    const terrain = layers.getTerrain();
+    if (!terrain) return null;
     const rect = canvas.getBoundingClientRect();
     ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(ndc, camera);
-    const terrain = layers.getTerrain();
-    if (!terrain) return null;
-    const hits = raycaster.intersectObject(terrain.mesh, false);
-    if (!hits.length) return null;
-    const pt = hits[0].point;
-    return { ...terrain.cellOfPoint(pt), point: pt };
+    const o = raycaster.ray.origin;
+    const d = raycaster.ray.direction;
+    let t0 = 0;
+    let t1 = 60;
+    for (const [p, v, lo, hi] of [[o.x, d.x, -1, 1], [o.y, d.y, 0, 4.5], [o.z, d.z, -1, 1]]) {
+      if (Math.abs(v) < 1e-8) {
+        if (p < lo || p > hi) return null;
+        continue;
+      }
+      let a = (lo - p) / v;
+      let b = (hi - p) / v;
+      if (a > b) { const q = a; a = b; b = q; }
+      if (a > t0) t0 = a;
+      if (b < t1) t1 = b;
+      if (t0 > t1) return null;
+    }
+    const hitAt = (t) => {
+      const x = o.x + d.x * t;
+      const y = o.y + d.y * t;
+      const z = o.z + d.z * t;
+      return { f: y - terrain.heightAtWorld(x, -z), pt: new Vector3(x, y, z) };
+    };
+    let prevT = t0;
+    if (hitAt(t0).f <= 0) return { ...terrain.cellOfPoint(hitAt(t0).pt), point: hitAt(t0).pt };
+    for (let s = 1; s <= 48; s++) {
+      const t = t0 + ((t1 - t0) * s) / 48;
+      const h = hitAt(t);
+      if (h.f <= 0) {
+        let lo = prevT;
+        let hi = t;
+        for (let q = 0; q < 14; q++) {
+          const m = (lo + hi) / 2;
+          if (hitAt(m).f > 0) lo = m; else hi = m;
+        }
+        const tt = (lo + hi) / 2;
+        const res = hitAt(tt);
+        return { ...terrain.cellOfPoint(res.pt), point: res.pt };
+      }
+      prevT = t;
+    }
+    return null;
   }
 
-  function poleScreen(pt, sim) {
-    const y = heightToY(sim.grid.sample(pt[0], pt[1]), sim.datum, sim.ve) + 0.2;
+  function poleHit(sx, sy, pt, sim, terrain) {
+    const y0 = terrain
+      ? terrain.heightAtWorld(pt[0], pt[1])
+      : heightToY(sim.grid.sample(pt[0], pt[1]), sim.datum, sim.ve);
     const out = { x: 0, y: 0, visible: false };
-    viewBridge.project(pt[0], y, -pt[1], out);
-    return out;
+    for (const dy of [0, 0.13, 0.26]) {
+      viewBridge.project(pt[0], y0 + dy, -pt[1], out);
+      if (out.visible && Math.hypot(out.x - sx, out.y - sy) <= 28) return true;
+    }
+    return false;
+  }
+
+  function startABDrag(which, e, pt) {
+    const cell = pointerCell(e);
+    const off = cell ? [cell.point.x - pt[0], -cell.point.z - pt[1]] : [0, 0];
+    drag = { kind: 'ab', which, off };
+    controls.enabled = false;
+    canvas.style.cursor = 'crosshair';
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
   }
 
   function applyControls(paintMode) {
@@ -119,29 +171,31 @@ export function createSceneManager(canvas) {
 
   function onDown(e) {
     if (e.button !== 0) return;
+    if (e.target !== canvas) return;
     const sim = store.getSim();
     const state = store.getState();
     if (!sim) return;
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const terrain = layers.getTerrain();
+    if (!state.profilePick && !state.measureMode && !state.boreholePick) {
+      if (poleHit(sx, sy, state.profile.a, sim, terrain)) {
+        e.stopPropagation();
+        startABDrag('a', e, state.profile.a);
+        return;
+      }
+      if (poleHit(sx, sy, state.profile.b, sim, terrain)) {
+        e.stopPropagation();
+        startABDrag('b', e, state.profile.b);
+        return;
+      }
+    }
     const cell = pointerCell(e);
     if (!cell) return;
     if (state.profilePick) { act.pickProfileCell(cell.i, cell.j); return; }
     if (state.measureMode) { act.measurePick(cell.i, cell.j); return; }
     if (state.boreholePick) { act.setBorehole(cell.i, cell.j); return; }
-    const rect = canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    const sa = poleScreen(state.profile.a, sim);
-    const sb = poleScreen(state.profile.b, sim);
-    if (sa.visible && Math.hypot(sa.x - sx, sa.y - sy) <= 24) {
-      drag = { kind: 'ab', which: 'a' };
-      controls.enabled = false;
-      return;
-    }
-    if (sb.visible && Math.hypot(sb.x - sx, sb.y - sy) <= 24) {
-      drag = { kind: 'ab', which: 'b' };
-      controls.enabled = false;
-      return;
-    }
     if (!state.brush || sim.running) return;
     if (state.brush === 'evacuate') {
       if (state.relocStage === 'pick') store.placeRelocation(cell.k);
@@ -162,7 +216,10 @@ export function createSceneManager(canvas) {
     const cell = pointerCell(e);
     hoverCell = cell;
     if (drag && drag.kind === 'ab' && cell) {
-      const pt = [Math.max(-1, Math.min(1, cell.point.x)), Math.max(-1, Math.min(1, -cell.point.z))];
+      const pt = [
+        Math.max(-1, Math.min(1, cell.point.x - drag.off[0])),
+        Math.max(-1, Math.min(1, -cell.point.z - drag.off[1])),
+      ];
       if (drag.which === 'a') act.setProfile(pt, state.profile.b);
       else act.setProfile(state.profile.a, pt);
       return;
@@ -178,8 +235,12 @@ export function createSceneManager(canvas) {
     else act.setHoverHouse(null);
   }
 
-  function onUp() {
+  function onUp(e) {
     if (drag && drag.kind === 'brush') store.endStroke();
+    if (drag && drag.kind === 'ab') {
+      canvas.style.cursor = '';
+      try { canvas.releasePointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
+    }
     drag = null;
     lastPaintK = -1;
     controls.enabled = true;
@@ -204,8 +265,9 @@ export function createSceneManager(canvas) {
       rig.flyTo(state.camPreset, sim, state);
     }
     rig.setOrbit(!!state.autoOrbit);
-    rig.update();
+    rig.update(sim);
     const { terrain } = layers.update(sim, state, dt, ts / 1000);
+    viewBridge.heightAt = (x, y) => terrain.heightAtWorld(x, y);
     const sunDir = atm.update(dt, state, sim, hemi, sun);
     const u = material.uniforms;
     u.uSunDir.value.copy(sunDir);
@@ -246,7 +308,8 @@ export function createSceneManager(canvas) {
   };
   viewBridge.getSize = () => ({ W, H });
 
-  canvas.addEventListener('pointerdown', onDown);
+  const downHost = canvas.parentElement || canvas;
+  downHost.addEventListener('pointerdown', onDown, true);
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerup', onUp);
   canvas.addEventListener('pointercancel', onUp);
@@ -263,7 +326,7 @@ export function createSceneManager(canvas) {
     disposed = true;
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
-    canvas.removeEventListener('pointerdown', onDown);
+    downHost.removeEventListener('pointerdown', onDown, true);
     canvas.removeEventListener('pointermove', onMove);
     canvas.removeEventListener('pointerup', onUp);
     canvas.removeEventListener('pointercancel', onUp);

@@ -35,7 +35,7 @@ const state = {
   brush: null, sculptRadius: 1, viewMode: 0, wireMode: 0,
   showContours: false, showHachure: true, showKmGrid: true, showBase: true, showWind: false,
   showParts: false, colorblind: false,
-  profileOpen: false, profilePick: null, profile: { a: [-0.75, -0.35], b: [0.75, 0.35] },
+  profileOpen: false, profilePick: null, profile: { a: [-0.72, 0.42], b: [-0.08, -0.42] },
   profileMode: 'abs', contourOpt: { hachure: true, stream: true },
   measureMode: false, measureA: null, measureB: null, borehole: null, boreholePick: false,
   relocStage: 'idle', relocHouses: [], relocPreview: null,

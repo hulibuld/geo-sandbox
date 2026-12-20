@@ -178,26 +178,22 @@ export default function ContourMapWindow() {
     // A–B 线
     const a = s.profile.a;
     const b = s.profile.b;
-    ctx.strokeStyle = '#d93829';
-    ctx.lineWidth = px * 2;
     ctx.setLineDash([0.045, 0.028]);
-    ctx.beginPath();
-    ctx.moveTo(a[0], a[1]);
-    ctx.lineTo(b[0], b[1]);
-    ctx.stroke();
+    ctx.strokeStyle = '#161b20';
+    ctx.lineWidth = px * 4.6;
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    ctx.strokeStyle = '#e23b2a';
+    ctx.lineWidth = px * 2.6;
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
     ctx.setLineDash([]);
     const drawHandle = (pt, color, label) => {
       ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.arc(pt[0], pt[1], 0.042, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.beginPath(); ctx.arc(pt[0], pt[1], 0.058, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = px * 1.4; ctx.stroke();
       ctx.fillStyle = '#ffffff';
-      ctx.font = `700 ${px * 11}px sans-serif`;
-      ctx.save();
-      ctx.translate(pt[0], pt[1]);
-      ctx.scale(1, -1);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
+      ctx.font = `700 ${px * 12}px sans-serif`;
+      ctx.save(); ctx.translate(pt[0], pt[1]); ctx.scale(1, -1);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(label, 0, 0);
       ctx.restore();
     };
@@ -284,8 +280,8 @@ export default function ContourMapWindow() {
     const toPx = (pt) => [PAD + ((pt[0] + 1) / 2) * (SIZE - PAD * 2), PAD + (1 - (pt[1] + 1) / 2) * (SIZE - PAD * 2)];
     const pa = toPx(s.profile.a);
     const pb = toPx(s.profile.b);
-    if (Math.hypot(pa[0] - sx, pa[1] - sy) <= 18) { dragRef.current = { kind: 'ab', which: 'a' }; return; }
-    if (Math.hypot(pb[0] - sx, pb[1] - sy) <= 18) { dragRef.current = { kind: 'ab', which: 'b' }; return; }
+    if (Math.hypot(pa[0] - sx, pa[1] - sy) <= 36) { dragRef.current = { kind: 'ab', which: 'a' }; return; }
+    if (Math.hypot(pb[0] - sx, pb[1] - sy) <= 36) { dragRef.current = { kind: 'ab', which: 'b' }; return; }
     const cell = cellAt(e);
     if (s.relocStage === 'pick') { store.placeRelocation(cell.k); return; }
     if (s.profilePick) { act.pickProfileCell(cell.i, cell.j); return; }

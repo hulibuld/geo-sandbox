@@ -1,4 +1,4 @@
-// src/ui/TopHud.jsx —— 顶栏：品牌状态、双模式、6 窗开关、教学入口、导出、三语三主题、地貌/机位控制。
+// src/ui/TopHud.jsx —— 顶栏：主模式、核心操作、侧栏入口、工具组与地貌/机位控制的分级布局。
 import { useRef } from 'preact/hooks';
 import { useStore, useWindows } from '../store/hooks.js';
 import { toggleWindow } from '../store/windowStore.js';
@@ -22,7 +22,7 @@ function Btn({ on, onClick, children, disabled, title, cls = '' }) {
   return (
     <button
       type="button"
-      class={`hud-btn${on ? ' is-on' : ''} ${cls}`}
+      class={`hud-btn${on ? ' is-on' : ''}${cls ? ' ' + cls : ''}`}
       aria-pressed={on == null ? undefined : !!on}
       disabled={disabled}
       title={title}
@@ -52,22 +52,14 @@ export default function TopHud() {
           <span class={`status-pill${s.running ? ' is-live' : s.done ? ' is-done' : ''}`}>{t(statusKey)}</span>
         </div>
         <div class="hud-modes" role="group" aria-label="mode">
-          <Btn on={!lab} onClick={() => selectScenario(s.scenarioId === 'free_sandbox' ? 'zhejiang_hill' : s.scenarioId)}>{t('mode.defense')}</Btn>
-          <Btn on={lab} onClick={() => selectScenario('free_sandbox')}>{t('mode.lab')}</Btn>
+          <Btn on={!lab} cls="is-mode" onClick={() => selectScenario(s.scenarioId === 'free_sandbox' ? 'zhejiang_hill' : s.scenarioId)}>{t('mode.defense')}</Btn>
+          <Btn on={lab} cls="is-mode" onClick={() => selectScenario('free_sandbox')}>{t('mode.lab')}</Btn>
         </div>
-        <div class="hud-spacer" />
-        <div class="hud-group">
-          {WINDOW_BTNS.map(([id, key]) => (
-            <Btn key={id} on={wins[id] && wins[id].open} onClick={() => toggleWindow(id)}>{t(key)}</Btn>
-          ))}
-          <Btn on={s.measureMode} onClick={act.toggleMeasure}>{t('top.measure')}</Btn>
-        </div>
-        <div class="hud-group">
-          <Btn on={s.lectureOpen} onClick={act.startLecture}>{t('top.lecture')}</Btn>
-          <Btn onClick={() => act.openModal('misconceptions')}>{t('top.misconceptions')}</Btn>
-          <Btn onClick={() => act.openModal('citations')}>{t('top.citations')}</Btn>
+        <span class="hud-sep" aria-hidden="true" />
+        <div class="hud-group hud-primary">
+          <Btn on={s.lectureOpen} cls="is-major" onClick={act.startLecture}>{t('top.lecture')}</Btn>
           <div class="export-wrap">
-            <Btn on={s.exportOpen} onClick={() => act.setExportOpen(!s.exportOpen)}>{t('top.export')} ▾</Btn>
+            <Btn on={s.exportOpen} cls="is-major" onClick={() => act.setExportOpen(!s.exportOpen)}>{t('top.export')} ▾</Btn>
             {s.exportOpen && (
               <div class="export-menu" role="menu">
                 <button type="button" onClick={() => { act.exportPng(); act.setExportOpen(false); }}>{t('export.png')}</button>
@@ -87,24 +79,32 @@ export default function TopHud() {
               onChange={(e) => { const f = e.target.files && e.target.files[0]; if (f) act.importJsonFile(f); e.target.value = ''; }}
             />
           </div>
+          <Btn cls="is-soft" onClick={() => act.openModal('misconceptions')}>{t('top.misconceptions')}</Btn>
+          <Btn cls="is-soft" onClick={() => act.openModal('citations')}>{t('top.citations')}</Btn>
         </div>
-        <div class="hud-group">
+        <div class="hud-spacer" />
+        <div class="hud-group hud-tools">
+          <Btn on={s.measureMode} cls="is-soft" onClick={act.toggleMeasure}>{t('top.measure')}</Btn>
           {LOCALES.map(([id, label]) => (
-            <Btn key={id} on={s.locale === id} onClick={() => act.setLocaleAction(id)} cls="btn-locale">{label}</Btn>
+            <Btn key={id} on={s.locale === id} onClick={() => act.setLocaleAction(id)} cls="btn-locale is-mini">{label}</Btn>
           ))}
-        </div>
-        <div class="hud-group">
           {THEMES.map(([id, key]) => (
-            <Btn key={id} on={s.theme === id} onClick={() => act.setTheme(id)}>{t(key)}</Btn>
+            <Btn key={id} on={s.theme === id} onClick={() => act.setTheme(id)} cls="is-mini">{t(key)}</Btn>
           ))}
         </div>
       </div>
       <div class="hud-row hud-sub">
+        <div class="hud-group hud-panels" role="group" aria-label="panels">
+          {WINDOW_BTNS.map(([id, key]) => (
+            <Btn key={id} on={wins[id] && wins[id].open} cls="is-tab" onClick={() => toggleWindow(id)}>{t(key)}</Btn>
+          ))}
+        </div>
+        <span class="hud-sep" aria-hidden="true" />
         {lab ? (
           <>
             <div class="hud-group">
               {FREE_LANDFORMS.map((l) => (
-                <Btn key={l.id} on={s.landformId === l.id} onClick={() => act.selectLandform(l.id)}>{t(l.key)}</Btn>
+                <Btn key={l.id} on={s.landformId === l.id} cls="is-soft" onClick={() => act.selectLandform(l.id)}>{t(l.key)}</Btn>
               ))}
             </div>
             <label class="hud-select">
@@ -117,7 +117,7 @@ export default function TopHud() {
             {s.landformId === 'dune' && (
               <div class="hud-group">
                 {DUNE_KINDS.map((d) => (
-                  <Btn key={d.id} on={s.duneKind === d.id} onClick={() => act.selectDuneKind(d.id)}>{t(d.key)}</Btn>
+                  <Btn key={d.id} on={s.duneKind === d.id} cls="is-soft" onClick={() => act.selectDuneKind(d.id)}>{t(d.key)}</Btn>
                 ))}
               </div>
             )}
@@ -128,12 +128,12 @@ export default function TopHud() {
               </label>
             )}
             <span class="hud-seed">{t('lab.seed', { n: s.seed })}</span>
-            <Btn onClick={act.randomizeSeed}>{t('lab.randomSeed')}</Btn>
+            <Btn cls="is-soft" onClick={act.randomizeSeed}>{t('lab.randomSeed')}</Btn>
           </>
         ) : (
           <>
             {SCENARIOS.filter((x) => !x.free).map((x) => (
-              <Btn key={x.id} on={s.scenarioId === x.id} onClick={() => selectScenario(x.id)}>{t(x.i18nKey)}</Btn>
+              <Btn key={x.id} on={s.scenarioId === x.id} cls="is-soft" onClick={() => selectScenario(x.id)}>{t(x.i18nKey)}</Btn>
             ))}
             <span class="hud-goal">{t('hud.goal', { p: sc.goalDamageMaxPct })}</span>
             <span class="hud-goal">{t('hud.badges', { n: s.badgeCount || 0 })}</span>
@@ -142,9 +142,9 @@ export default function TopHud() {
         <div class="hud-spacer" />
         <div class="hud-group">
           {CAMERAS.map(([id, key]) => (
-            <Btn key={id} on={s.camPreset === id} onClick={() => act.setCamera(id)}>{t(key)}</Btn>
+            <Btn key={id} on={s.camPreset === id} cls="is-tab" onClick={() => act.setCamera(id)}>{t(key)}</Btn>
           ))}
-          <Btn on={s.autoOrbit} onClick={act.toggleAutoOrbit}>{t('camera.orbit')}</Btn>
+          <Btn on={s.autoOrbit} cls="is-tab" onClick={act.toggleAutoOrbit}>{t('camera.orbit')}</Btn>
         </div>
       </div>
     </header>

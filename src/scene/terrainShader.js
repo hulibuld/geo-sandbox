@@ -13,11 +13,9 @@ import {
 
 const VERT = `
 attribute float aVeg;
-attribute float aMoist;
+attribute float aMoisture;
 attribute float aHazard;
-attribute float aInt;
 attribute float aDitch;
-attribute float aAccum;
 varying vec2 vUv;
 varying vec3 vWorld;
 varying vec3 vNormal;
@@ -29,9 +27,9 @@ varying float vDitch;
 varying float vAccum;
 varying float vIsSkirt;
 void main() {
-  vUv = uv;
-  vVeg = aVeg; vMoist = aMoist; vHazard = aHazard;
-  vInt = aInt; vDitch = aDitch; vAccum = aAccum;
+  vUv = vec2((position.x + 1.0) * 0.5, (-position.z + 1.0) * 0.5);
+  vVeg = aVeg; vMoist = aMoisture; vHazard = aHazard;
+  vInt = 0.0; vDitch = aDitch; vAccum = 0.0;
   vIsSkirt = step(aVeg, -0.5);
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorld = wp.xyz;
@@ -41,6 +39,8 @@ void main() {
 
 const FRAG = `
 uniform sampler2D uOverlay;
+uniform vec3 uSoil;
+uniform vec3 uRock;
 uniform float uLayer;
 uniform float uStorm;
 uniform float uTime;
@@ -75,26 +75,19 @@ void main() {
   float n = vnoise(vWorld.xz * 26.0) * 0.6 + vnoise(vWorld.xz * 90.0) * 0.4;
   vec3 col;
   if (vIsSkirt > 0.5) {
-    float d = -vWorld.y;
-    float lam = vnoise(vec2(vWorld.x + vWorld.z, d * 180.0));
-    vec3 soil = vec3(0.44, 0.34, 0.23);
-    vec3 sed = mix(vec3(0.58, 0.49, 0.36), vec3(0.45, 0.38, 0.28), lam);
-    vec3 rock = mix(vec3(0.36, 0.37, 0.39), vec3(0.27, 0.28, 0.31), lam);
-    col = d < 0.026 ? soil : (d < 0.082 ? sed : rock);
-    float joint = smoothstep(0.46, 0.5, abs(fract(d * 60.0 + n * 0.4) - 0.5));
-    col *= 1.0 - joint * 0.18;
+    float d = clamp(-vWorld.y / 0.14, 0.0, 1.0);
+    float lam = vnoise(vec2(vWorld.x + vWorld.z, vWorld.y * 160.0));
+    vec3 soil = uSoil * 0.95;
+    vec3 rock = mix(vec3(0.42, 0.41, 0.40), vec3(0.31, 0.31, 0.32), lam);
+    col = mix(soil, rock, smoothstep(0.12, 0.85, d));
+    float joint = smoothstep(0.46, 0.5, abs(fract(vWorld.y * 60.0 + n * 0.4) - 0.5));
+    col *= 1.28 - joint * 0.10;
   } else {
-    vec3 soilC = mix(vec3(0.57, 0.48, 0.35), vec3(0.43, 0.36, 0.26), vMoist);
-    vec3 rockC = mix(vec3(0.60, 0.57, 0.52), vec3(0.41, 0.40, 0.39), n);
-    float rockMask = smoothstep(0.16, 0.40, slope);
+    vec3 soilC = uSoil * (0.86 + 0.26 * n);
+    vec3 rockC = uRock * (0.82 + 0.30 * vnoise(vWorld.xz * 11.0 + 3.7));
+    float rockMask = smoothstep(0.18, 0.50, slope + (n - 0.5) * 0.06);
     col = mix(soilC, rockC, rockMask);
-    vec3 grass = mix(vec3(0.44, 0.53, 0.31), vec3(0.21, 0.39, 0.20), vVeg);
-    col = mix(col, grass, smoothstep(0.10, 0.55, vVeg) * (1.0 - rockMask * 0.55));
-    col *= mix(1.0, 0.84, vMoist);
-    col *= 0.94 + n * 0.12;
-    col = mix(col, vec3(0.80, 0.78, 0.72), step(0.5, vDitch));
-    col = mix(col, vec3(0.33, 0.42, 0.24), smoothstep(0.3, 0.7, vInt) * 0.55);
-    col = mix(col, vec3(0.45, 0.33, 0.22), smoothstep(0.04, 0.5, vHazard));
+    col *= 0.95 + n * 0.09;
     col *= mix(1.0, 0.80, uStorm);
   }
   if (uLayer > 0.5 && vIsSkirt < 0.5) {
@@ -164,6 +157,8 @@ export function createTerrainMaterial(initialOverlay) {
   const material = new ShaderMaterial({
     uniforms: {
       uOverlay: { value: tex },
+      uSoil: { value: new Color('#8a6a4a') },
+      uRock: { value: new Color('#9a958c') },
       uLayer: { value: 0 },
       uStorm: { value: 0 },
       uTime: { value: 0 },

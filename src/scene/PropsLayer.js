@@ -97,7 +97,7 @@ export function createPropsLayer(scene) {
     return Math.atan2(-dzdx, dzdy);
   }
 
-  function updateArcs(sim, cellY, grid, cur, org) {
+  function updateArcs(sim, cellY, grid, cur, org, terrain) {
     const rel = [];
     sim.houses.forEach((h, idx) => { if (h.relocated) rel.push(idx); });
     const nextSig = rel.map((idx) => `${org[idx].vk}>${cur[idx].vk}`).join(';');
@@ -111,8 +111,8 @@ export function createPropsLayer(scene) {
     for (const idx of rel) {
       const ox = org[idx].vx;
       const oy = org[idx].vy;
-      const yo = cellY(org[idx].vk) + 0.06;
-      const yn = cellY(cur[idx].vk) + 0.06;
+      const yo = (terrain ? terrain.heightAtWorld(ox, oy) : cellY(org[idx].vk)) + 0.06;
+      const yn = (terrain ? terrain.heightAtWorld(cur[idx].vx, cur[idx].vy) : cellY(cur[idx].vk)) + 0.06;
       const pts = [];
       for (let q = 0; q <= 18; q++) {
         const t = q / 18;
@@ -138,17 +138,11 @@ export function createPropsLayer(scene) {
     const N = grid.N;
     const cellY = (k) => (terrain ? terrain.heightAtCell(k) : heightToY(grid.data[k], sim.datum, sim.ve));
     // 民居落位取屋基足迹内最高地表，避免 2.2× 民居在缓坡/阶地上被上坡侧地形埋住。
-    const footY = (k) => {
-      const ci = k % N;
-      const cj = (k / N) | 0;
-      let m = cellY(k);
-      for (let dj = -2; dj <= 2; dj++) {
-        const nj = Math.max(0, Math.min(N - 1, cj + dj));
-        for (let di = -2; di <= 2; di++) {
-          const ni = Math.max(0, Math.min(N - 1, ci + di));
-          const v = cellY(nj * N + ni);
-          if (v > m) m = v;
-        }
+    const footY = (vx, vy, k) => {
+      let m = terrain ? terrain.heightAtWorld(vx, vy) : heightToY(grid.data[k], sim.datum, sim.ve);
+      for (const [dx, dy] of [[0.028, 0], [-0.028, 0], [0, 0.028], [0, -0.028]]) {
+        const v = terrain ? terrain.heightAtWorld(vx + dx, vy + dy) : m;
+        if (v > m) m = v;
       }
       return m;
     };
@@ -159,7 +153,7 @@ export function createPropsLayer(scene) {
     const org = layoutCells(grid, sim.houses.map((h) => (h.relocated ? h.origJ * N + h.origI : h.k)));
     for (const h of sim.houses) {
       const vp = cur[hi];
-      const y = footY(vp.vk);
+      const y = footY(vp.vx, vp.vy, vp.vk);
       dummy.position.set(vp.vx, y, -vp.vy);
       dummy.rotation.set(0, (h.id % 7) * 0.12 - 0.36, 0);
       dummy.scale.set(1, 1, 1);
@@ -176,7 +170,7 @@ export function createPropsLayer(scene) {
       hi++;
       if (h.relocated) {
         const op = org[hi - 1];
-        const yo = footY(op.vk);
+        const yo = footY(op.vx, op.vy, op.vk);
         dummy.position.set(op.vx, yo, -op.vy);
         dummy.rotation.set(0, 0, 0);
         dummy.scale.set(1, 1, 1);
@@ -275,7 +269,7 @@ export function createPropsLayer(scene) {
     wCap.instanceMatrix.needsUpdate = true;
     wButt.instanceMatrix.needsUpdate = true;
 
-    updateArcs(sim, cellY, grid, cur, org);
+    updateArcs(sim, cellY, grid, cur, org, terrain);
   }
 
   function dispose() {
