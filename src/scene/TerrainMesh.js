@@ -5,8 +5,6 @@ import {
   Mesh,
   LineSegments,
   LineBasicMaterial,
-  ShadowMaterial,
-  DoubleSide,
 } from 'three';
 import { sampleGrid, smoothHeights } from './terrainSmooth.js';
 
@@ -33,6 +31,7 @@ export function createTerrainMesh(grid, material, initVE = 1.0, opts = {}) {
   const aRealH = new Float32Array(total);
   const aVeg = new Float32Array(total);
   const aDitch = new Float32Array(total);
+  const aSlope = new Float32Array(total);
   aVeg.fill(-1, topCount);
   const topIndexCount = 6 * (R - 1) * (R - 1);
   const indices = new Uint32Array(topIndexCount + 24 * (R - 1));
@@ -115,19 +114,12 @@ export function createTerrainMesh(grid, material, initVE = 1.0, opts = {}) {
   geometry.setAttribute('aRealH', new BufferAttribute(aRealH, 1));
   geometry.setAttribute('aVeg', new BufferAttribute(aVeg, 1));
   geometry.setAttribute('aDitch', new BufferAttribute(aDitch, 1));
+  geometry.setAttribute('aSlope', new BufferAttribute(aSlope, 1));
   geometry.setIndex(new BufferAttribute(indices, 1));
   const mesh = new Mesh(geometry, material);
   mesh.frustumCulled = false;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
-  const shadowMat = new ShadowMaterial({ opacity: 0.26, side: DoubleSide });
-  shadowMat.polygonOffset = true;
-  shadowMat.polygonOffsetFactor = -1;
-  const shadow = new Mesh(geometry, shadowMat);
-  shadow.receiveShadow = true;
-  shadow.renderOrder = 1;
-  shadow.frustumCulled = false;
-  mesh.add(shadow);
 
   // 稀疏清晰经纬线框：步长 4 格，只建网格线，不糊成黑团。
   const W_STEP = 4;
@@ -240,12 +232,13 @@ export function createTerrainMesh(grid, material, initVE = 1.0, opts = {}) {
   }
   function updateHeights(data, nextVE, protect) { refreshGridHeights(data, nextVE, protect); }
   function updateAttributes(attrs) {
-    const { moisture, veg, erode, ditch } = attrs;
+    const { moisture, veg, erode, ditch, slope } = attrs;
     if (moisture) resampleTo(moisture, aMoisture);
     if (veg) resampleTo(veg, aVeg);
     if (erode) resampleTo(erode, aErode);
     if (ditch) resampleTo(ditch, aDitch);
-    for (const key of ['aMoisture', 'aVeg', 'aErode', 'aDitch']) {
+    if (slope) resampleTo(slope, aSlope);
+    for (const key of ['aMoisture', 'aVeg', 'aErode', 'aDitch', 'aSlope']) {
       geometry.attributes[key].needsUpdate = true;
     }
   }
@@ -253,7 +246,6 @@ export function createTerrainMesh(grid, material, initVE = 1.0, opts = {}) {
   function setWireColor(hex) { wireMat.color.set(hex); }
   function setSolidVisible(on) {
     material.visible = !!on;
-    shadow.visible = !!on;
   }
   function setSkirtVisible(on) {
     geometry.setDrawRange(0, on ? Infinity : topIndexCount);
@@ -292,7 +284,6 @@ export function createTerrainMesh(grid, material, initVE = 1.0, opts = {}) {
   }
 
   function dispose() {
-    shadowMat.dispose();
     wireGeo.dispose();
     wireMat.dispose();
     geometry.dispose();

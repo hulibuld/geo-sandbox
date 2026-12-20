@@ -38,19 +38,21 @@ export function createSceneLayers(scene, material) {
     const erode = new Float32Array(total);
     const veg = new Float32Array(total);
     const ditch = new Float32Array(total);
+    const slopeN = new Float32Array(total);
     const rainF = Math.max(0, Math.min(1, sim.rain / 100));
     for (let j = 0; j < N; j++) {
       for (let i = 0; i < N; i++) {
         const k = j * N + i;
         const rel = (grid.data[k] - grid.min) / range;
         const slope = grid.slopeDeg(i, j);
+        slopeN[k] = Math.min(1, slope / 60);
         moisture[k] = Math.max(0, Math.min(1, mf * (0.35 + 0.35 * (1 - rel) + 0.3 * rainF)));
         veg[k] = Math.max(0, Math.min(1, sim.baseVeg * vf * (1 - Math.min(0.85, slope / 55)) + (sim.int.treeCenter[k] ? 0.45 : 0)));
         ditch[k] = sim.int.ditch[k] ? 1 : 0;
         erode[k] = Math.max(-1, Math.min(1, (sim.erosion.shown[k] || 0) / 8));
       }
     }
-    terrain.updateAttributes({ moisture, veg, ditch, erode });
+    terrain.updateAttributes({ moisture, veg, ditch, erode, slope: slopeN });
   }
 
   function disposeTerrain() {
@@ -100,7 +102,7 @@ export function createSceneLayers(scene, material) {
         else if (view === 5) v = (grid.data[k] - grid.min) / range;
         else if (view === 6) v = (wx.temp[k] - minT) / (maxT - minT);
         else if (view === 7) v = (wx.precip[k] - minP) / (maxP - minP);
-        else if (view === 8) v = 0.5 + Math.max(-0.5, Math.min(0.5, (sim.erosion.shown[k] || 0) / 16));
+        else if (view === 8) v = 0.5 + Math.max(-0.5, Math.min(0.5, ((sim.erosion.shown[k] || 0) + (sim.sculptDelta[k] || 0)) / 16));
         const o = k * 4;
         overlayBuf[o] = Math.max(0, Math.min(255, Math.round(v * 255)));
         overlayBuf[o + 1] = overlayBuf[o];

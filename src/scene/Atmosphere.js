@@ -20,10 +20,12 @@ export function createAtmosphere(scene, renderer) {
   envSky.scale.setScalar(45);
   envScene.add(envSky);
   let pmrem = null;
+  let envRt = null;
   if (renderer) {
     try { pmrem = new PMREMGenerator(renderer); } catch (e) { pmrem = null; }
   }
   scene.fog = new FogExp2('#dfe8ee', 0.055);
+  scene.environmentIntensity = 0.22;
 
   const sunDisc = new Mesh(new SphereGeometry(0.45, 16, 12), new MeshBasicMaterial({ color: '#fff4d6' }));
   const moonDisc = new Mesh(new SphereGeometry(0.32, 16, 12), new MeshBasicMaterial({ color: '#dbe7ff' }));
@@ -76,8 +78,10 @@ export function createAtmosphere(scene, renderer) {
     lastStorm = stormNow;
     applySkyUniforms(envSky, st);
     try {
-      const rt = pmrem.fromScene(envScene, 0.04);
-      scene.environment = rt.texture;
+      const nextRt = pmrem.fromScene(envScene, 0.04);
+      scene.environment = nextRt.texture;
+      if (envRt) envRt.dispose();
+      envRt = nextRt;
     } catch (e) { /* 环境反射不可用时忽略 */ }
   }
 
@@ -156,6 +160,8 @@ export function createAtmosphere(scene, renderer) {
     starGeo.dispose();
     starMat.dispose();
     clouds.dispose();
+    if (envRt) { envRt.dispose(); envRt = null; }
+    scene.environment = null;
     if (pmrem) pmrem.dispose();
   }
 

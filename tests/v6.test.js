@@ -1,15 +1,44 @@
 import { describe, it, expect } from 'vitest';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Group, MeshBasicMaterial } from 'three';
 import { QUALITY_PRESETS, getQualitySpec } from '../src/core/qualityConfig.js';
 import { computeSkyState, bodyDirection, formatClock } from '../src/scene/skyPhysics.js';
 import { DEFAULT_SCENARIO_ID, scenarioById } from '../src/core/scenarios.js';
-import { createSimulation } from '../src/core/simulation.js';
+import { createSimulation, runErosionStep } from '../src/core/simulation.js';
 import { slopeTickSegments, contourStepM } from '../src/core/geoAnalysis.js';
 import { buildChiefDiagnosis } from '../src/core/assessment.js';
 import { windErosionStep } from '../src/core/windErosion.js';
 import { createTerrainMaterial } from '../src/scene/terrainShader.js';
+import { createTerrainMesh } from '../src/scene/TerrainMesh.js';
+import { buildTreeGeometries } from '../src/scene/treeBuilder.js';
+import { buildHouseGeometries } from '../src/scene/houseBuilder.js';
+import {
+  riverSurge, riverWidth, riverMud, RIVER_WIDTH_BASE, RIVER_WIDTH_FLOOD,
+} from '../src/scene/RiverOverlay.js';
+import { createWindSandLayer } from '../src/scene/WindSandLayer.js';
 import zhCN from '../src/i18n/zh-CN.js';
 import zhTW from '../src/i18n/zh-TW.js';
 import en from '../src/i18n/en.js';
+
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const SRC = join(ROOT, 'src');
+const read = (p) => readFileSync(join(ROOT, p), 'utf8');
+const sha256 = (p) => createHash('sha256').update(readFileSync(join(ROOT, p))).digest('hex');
+const lineCount = (p) => {
+  const s = read(p);
+  return s.endsWith('\n') ? s.split('\n').length - 1 : s.split('\n').length;
+};
+const walk = (dir, out = []) => {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) walk(p, out);
+    else out.push(p);
+  }
+  return out;
+};
 
 describe('V6 画质双档与天空物理', () => {
   it('双档参数差异明显且非法档位回落到正常画质', () => {
@@ -146,5 +175,167 @@ describe('V6 三语词典', () => {
       expect(en[k]).toBeTruthy();
       expect(en[k]).not.toMatch(/[\u4e00-\u9fff]/);
     }
+  });
+});
+
+describe('V6.1 底层与 3D 渲染引擎返工验收', () => {
+  it('PMREM 无泄漏：重复烘焙释放旧 RenderTarget，销毁清空环境与监听上下文丢失', () => {
+    const src = read('src/scene/Atmosphere.js');
+    expect(src).toMatch(/let envRt = null/);
+    expect(src).toMatch(/const nextRt = pmrem\.fromScene\(envScene, 0\.04\)/);
+    expect(src).toMatch(/scene\.environment = nextRt\.texture/);
+    expect(src).toMatch(/if \(envRt\) envRt\.dispose\(\);\s*envRt = nextRt;/);
+    expect((src.match(/envRt\.dispose\(\)/g) || []).length).toBeGreaterThanOrEqual(2);
+    expect(src).toMatch(/envRt = null/);
+    expect(src).toMatch(/scene\.environment = null/);
+    const sm = read('src/scene/SceneManager.js');
+    expect(sm).toMatch(/webglcontextlost/);
+    expect(sm).toMatch(/preventDefault\(\)/);
+  });
+
+  it('无重复阴影层：TerrainMesh 移除 ShadowMaterial，精美档接入 3 级联 CSM', () => {
+    const src = read('src/scene/TerrainMesh.js');
+    expect(src).not.toMatch(/ShadowMaterial/);
+    expect(src).not.toMatch(/mesh\.add\(shadow\)/);
+    const sim = createSimulation(scenarioById('zhejiang_hill'));
+    const terrain = createTerrainMesh(sim.grid, new MeshBasicMaterial(), sim.ve);
+    expect(terrain.mesh.castShadow).toBe(true);
+    expect(terrain.mesh.receiveShadow).toBe(true);
+    expect(terrain.mesh.children.some((c) => c.material && c.material.isShadowMaterial)).toBe(false);
+    terrain.dispose();
+    const csm = read('src/scene/csmShadow.js');
+    expect(csm).toMatch(/cascades: 3/);
+    expect(csm).toMatch(/mode: 'practical'/);
+    expect(csm).toMatch(/shadowMapSize: 2048/);
+    expect(csm).toMatch(/maxFar: 12/);
+    expect(csm).toMatch(/csm\.fade = true/);
+    expect(csm).toMatch(/csm\.setupMaterial\(mat\)/);
+    expect(csm).toMatch(/csm\.dispose\(\)/);
+    const sm = read('src/scene/SceneManager.js');
+    expect(sm).toMatch(/csm\.enable\(\)/);
+    expect(sm).toMatch(/csm\.disable\(\)/);
+  });
+
+  it('程序化树与坡顶民居：顶点/法线/顶点色合法，屋顶为挑檐四坡瓦顶而非平顶方盒', () => {
+    const trees = buildTreeGeometries();
+    for (const sp of ['broadleaf', 'conifer']) {
+      const { trunk, foliage } = trees[sp];
+      for (const g of [trunk, foliage]) {
+        const p = g.attributes.position;
+        expect(p.count).toBeGreaterThan(30);
+        expect(g.attributes.normal.count).toBe(p.count);
+        for (let i = 0; i < Math.min(p.count, 80); i++) {
+          expect(Number.isFinite(p.getX(i) + p.getY(i) + p.getZ(i))).toBe(true);
+          const nx = g.attributes.normal.getX(i);
+          const ny = g.attributes.normal.getY(i);
+          const nz = g.attributes.normal.getZ(i);
+          expect(Math.abs(Math.hypot(nx, ny, nz) - 1)).toBeLessThan(0.05);
+        }
+      }
+      expect(foliage.attributes.color.count).toBe(foliage.attributes.position.count);
+      expect(foliage.attributes.position.count).toBeGreaterThan(trunk.attributes.position.count);
+    }
+    expect(trees.broadleaf.foliage.attributes.position.count).toBeGreaterThan(600);
+    const house = buildHouseGeometries();
+    house.roof.computeBoundingBox();
+    house.wall.computeBoundingBox();
+    const rb = house.roof.boundingBox;
+    const wb = house.wall.boundingBox;
+    expect(rb.max.x - rb.min.x).toBeGreaterThan(wb.max.x - wb.min.x);
+    expect(rb.max.z - rb.min.z).toBeGreaterThan(wb.max.z - wb.min.z);
+    expect(rb.max.y).toBeGreaterThan(wb.max.y + 0.02);
+    const ys = new Set();
+    const rp = house.roof.attributes.position;
+    for (let i = 0; i < rp.count; i++) ys.add(Math.round(rp.getY(i) * 1000));
+    expect(ys.size).toBeGreaterThan(2);
+    expect(house.windows.attributes.position.count).toBeGreaterThan(60);
+    expect(house.porch.attributes.position.count).toBeGreaterThan(20);
+    const props = read('src/scene/PropsLayer.js');
+    expect(props).not.toMatch(/roofGeo = new BoxGeometry/);
+    expect(props).not.toMatch(/ConeGeometry/);
+    expect(props).toMatch(/#ffb85c/);
+  });
+
+  it('河道动态加宽/浑浊度单调增加，侵蚀温和下切，风沙层随风力侵蚀激活推进', () => {
+    expect(RIVER_WIDTH_FLOOD).toBeGreaterThan(RIVER_WIDTH_BASE);
+    const widths = [0, 0.25, 0.5, 0.75, 1].map(riverWidth);
+    for (let i = 1; i < widths.length; i++) expect(widths[i]).toBeGreaterThan(widths[i - 1]);
+    expect(riverWidth(0)).toBeCloseTo(0.01, 5);
+    expect(riverWidth(1)).toBeCloseTo(0.026, 5);
+    const s0 = riverSurge({});
+    const s1 = riverSurge({ erodingPlay: true, erosionDepth: 4 });
+    const s2 = riverSurge({ erodingPlay: true, erosionDepth: 10 });
+    expect(s1).toBeGreaterThan(s0);
+    expect(s2).toBeGreaterThan(s1);
+    const m0 = riverMud({ surge: 0, storm: 0, erosionDepth: 0 });
+    const m1 = riverMud({ surge: 0.5, storm: 0, erosionDepth: 4 });
+    const m2 = riverMud({ surge: 1, storm: 1, erosionDepth: 12 });
+    expect(m1).toBeGreaterThan(m0);
+    expect(m2).toBeGreaterThan(m1);
+    const sim = createSimulation(scenarioById('free_sandbox'), { landformId: 'alpine' });
+    const res = runErosionStep(sim);
+    expect(res.ok).toBe(true);
+    expect(res.stepMax).toBeGreaterThan(0.01);
+    expect(res.stepMax).toBeLessThan(2.5);
+
+    const scene = new Group();
+    const layer = createWindSandLayer(scene);
+    const fakeSim = { version: 1, running: false, landformId: 'hill', rain: 0, weather: { windDirDeg: 45, windSpeed: 10 } };
+    const terrain = { heightAtWorld: () => 0.1 };
+    layer.update(fakeSim, { windPlay: false, windEroding: false }, 0.016, 0, terrain, { id: 'normal' });
+    expect(layer.points.visible).toBe(false);
+    for (let n = 0; n < 30; n++) {
+      layer.update(fakeSim, { windPlay: true, windEroding: false }, 0.016, 0.1 + n * 0.016, terrain, { id: 'normal' });
+    }
+    expect(layer.points.visible).toBe(true);
+    expect(layer.count()).toBe(600);
+    const arr = layer.points.geometry.attributes.position.array;
+    const before = arr[0] - arr[2];
+    layer.update(fakeSim, { windPlay: true, windEroding: false }, 0.016, 0.9, terrain, { id: 'normal' });
+    expect(Math.abs(arr[0] - arr[2] - before)).toBeGreaterThan(1e-5);
+    const opBefore = layer.opacity();
+    expect(opBefore).toBeGreaterThan(0.1);
+    fakeSim.version = 2;
+    layer.update(fakeSim, { windPlay: true, windEroding: true }, 0.016, 0.916, terrain, { id: 'normal' });
+    expect(layer.opacity()).toBeGreaterThan(opBefore + 0.05);
+    layer.dispose();
+  });
+
+  it('护栏与作用域：冻结文件指纹不变、非冻结文件行数达标、ui/styles 零改动', () => {
+    const frozen = {
+      'src/core/physics/core.js': '7024dc872554b4aa48b2fada27f2cd909edf01eb127141d936a85136e1ae60b7',
+      'src/core/physics/water.js': '5ddf96372bf4ee906070f6776ed069a5388fad80f12a937a2f3be48768b9835f',
+      'src/core/physics/terrain.core.js': '0733850429a0b18d2dbd1f2714665c6572447dfa28a3f63b598f21557f3bf491',
+      'src/core/physics/fos.core.js': '1399de181ba2dfa7e0e8921dc16265d87687d981289b910711f194ce32957bd4',
+      'src/core/physics/fos.dynamics.js': 'dad6cdfa621b7837113b97814a9a6f3796559c67f09424480d2502a73258784c',
+      'src/core/physics/debris.core.js': '54723255a86772078c04fd1d3211d42b4ba0dd1fdb1fda89677423530f894a27',
+      'src/core/physics/weather.core.js': '235fde37b8221d14013be7ce1636080199b0780052dd66579e9449c61692feb2',
+      'src/core/citations.js': 'ff442b64e1ebd7d1b7f6a638c60b6eeaca5e3e1a48bf79137708c62891788524',
+    };
+    for (const [f, h] of Object.entries(frozen)) expect(sha256(f), f).toBe(h);
+    const over = [];
+    for (const p of walk(SRC)) {
+      if (!/\.(js|jsx|css)$/.test(p)) continue;
+      if (p.includes(`${join('core', 'physics')}`)) continue;
+      const rel = p.slice(SRC.length + 1).replace(/\\/g, '/');
+      const n = lineCount('src/' + rel);
+      const cap = rel === 'scene/terrainShader.js' ? 250 : 350;
+      if (n > cap) over.push(`${rel}: ${n}`);
+    }
+    expect(over).toEqual([]);
+    expect(lineCount('src/scene/treeBuilder.js')).toBeLessThanOrEqual(180);
+    expect(lineCount('src/scene/csmShadow.js')).toBeLessThanOrEqual(90);
+    expect(lineCount('src/scene/WindSandLayer.js')).toBeLessThanOrEqual(140);
+    const manifest = createHash('sha256');
+    const uiFiles = [...walk(join(SRC, 'ui')), ...walk(join(SRC, 'styles'))]
+      .map((p) => p.slice(ROOT.length + 1).replace(/\\/g, '/'))
+      .sort();
+    for (const f of uiFiles) {
+      manifest.update(f);
+      manifest.update('\0');
+      manifest.update(readFileSync(join(ROOT, f)));
+      manifest.update('\0');
+    }
+    expect(manifest.digest('hex')).toBe('e5d4eb61d3e59d11718ece3959ded5105b795331576c0ef0d52e2736f513d062');
   });
 });

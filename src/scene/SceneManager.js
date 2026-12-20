@@ -1,9 +1,8 @@
 // src/scene/SceneManager.js —— 3D 渲染循环、轨道控制、3D 直接拖拽 A/B、笔刷/搬迁/测距/钻孔拾取与比例尺状态。
-import {
-  WebGLRenderer, Scene, PerspectiveCamera, Vector3, HemisphereLight,
-  DirectionalLight, PCFSoftShadowMap, PCFShadowMap, ACESFilmicToneMapping, SRGBColorSpace, MOUSE, TOUCH,
-} from 'three';
+import { WebGLRenderer, Scene, PerspectiveCamera, Vector3, HemisphereLight, DirectionalLight, PCFSoftShadowMap, PCFShadowMap, ACESFilmicToneMapping, SRGBColorSpace, MOUSE, TOUCH } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createCsmShadow } from './csmShadow.js';
+import { createWindSandLayer } from './WindSandLayer.js';
 import { createTerrainMaterial } from './terrainShader.js';
 import { createSceneLayers, houseNear } from './SceneLayers.js';
 import { createPropsLayer } from './PropsLayer.js';
@@ -27,38 +26,28 @@ export const viewBridge = { project: null, heightAt: null, getSize: () => ({ W: 
 
 export function createSceneManager(canvas) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  const onContextLost = (e) => e.preventDefault();
+  canvas.addEventListener('webglcontextlost', onContextLost);
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = PCFSoftShadowMap;
-  renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.88;
-  renderer.outputColorSpace = SRGBColorSpace;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFSoftShadowMap;
+  renderer.toneMapping = ACESFilmicToneMapping; renderer.toneMappingExposure = 0.88; renderer.outputColorSpace = SRGBColorSpace;
   const scene = new Scene();
-  const camera = new PerspectiveCamera(38, 1, 0.05, 120);
-  camera.position.set(2.7, 2.5, 3.1);
+  const camera = new PerspectiveCamera(38, 1, 0.05, 120); camera.position.set(2.7, 2.5, 3.1);
   const controls = new OrbitControls(camera, canvas);
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.09;
-  controls.minDistance = 0.8;
-  controls.maxDistance = 9.5;
-  controls.maxPolarAngle = Math.PI * 0.485;
-  controls.target.set(0, 0.25, 0);
-  controls.update();
+  controls.enableDamping = true; controls.dampingFactor = 0.09;
+  controls.minDistance = 0.8; controls.maxDistance = 9.5; controls.maxPolarAngle = Math.PI * 0.485;
+  controls.target.set(0, 0.25, 0); controls.update();
   const hemi = new HemisphereLight(0xffffff, 0xb8ae98, 0.9);
   scene.add(hemi);
   const sun = new DirectionalLight(0xfff2d8, 1.55);
   sun.position.set(2.4, 4.8, 2.0);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
-  sun.shadow.camera.left = -1.7;
-  sun.shadow.camera.right = 1.7;
-  sun.shadow.camera.top = 1.7;
-  sun.shadow.camera.bottom = -1.7;
-  sun.shadow.camera.near = 0.5;
-  sun.shadow.camera.far = 14;
-  sun.shadow.bias = -0.0005;
-  sun.shadow.normalBias = 0.018;
+  sun.shadow.camera.left = -1.7; sun.shadow.camera.right = 1.7; sun.shadow.camera.top = 1.7; sun.shadow.camera.bottom = -1.7;
+  sun.shadow.camera.near = 0.5; sun.shadow.camera.far = 14; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.018;
   scene.add(sun);
+  const csm = createCsmShadow(scene, camera);
+  let csmOn = false;
   let lastQualityId = '';
   function applyQuality(q) {
     if (q.id === lastQualityId) return;
@@ -76,6 +65,7 @@ export function createSceneManager(canvas) {
   const props = createPropsLayer(scene);
   const overlays = createGeoOverlays(scene);
   const waterSys = createWaterSystem(scene);
+  const windSand = createWindSandLayer(scene);
   const hazard = createHazardOverlay();
   scene.add(hazard.group);
   const brush = createBrushPreview();
@@ -130,6 +120,7 @@ export function createSceneManager(canvas) {
     renderer.setSize(W, H, false);
     camera.aspect = W / H;
     camera.updateProjectionMatrix();
+    if (csmOn) csm.refresh();
   }
 
   function poleHit(sx, sy, pt, sim, terrain) {
@@ -268,9 +259,16 @@ export function createSceneManager(canvas) {
     state._skyState = atm.getSkyState();
     const { terrain } = layers.update(sim, state, dt, ts / 1000);
     viewBridge.heightAt = (x, y) => terrain.heightAtWorld(x, y);
+    const ultra = q.id === 'ultra';
+    if (ultra !== csmOn) {
+      csmOn = ultra; sun.visible = !ultra;
+      if (ultra) csm.enable(); else csm.disable();
+      renderer.shadowMap.needsUpdate = true;
+    }
     props.update(sim, state, ts / 1000, terrain, state._skyState, q);
     waterSys.update(sim, state, dt, ts / 1000, terrain, q);
     overlays.update(sim, state, dt, ts / 1000, terrain);
+    windSand.update(sim, state, dt, ts / 1000, terrain, q);
     hazard.update(sim, state, dt, ts / 1000, terrain, q);
     if (sim.running && !wasRunning) {
       try { act.setBeforeShot(canvas.toDataURL('image/jpeg', 0.72)); } catch (e) { /* 截图失败不影响仿真 */ }
@@ -286,6 +284,7 @@ export function createSceneManager(canvas) {
       brush.hide();
     }
     controls.update();
+    if (csmOn) { camera.updateMatrixWorld(); csm.update(state._skyState); }
     const dist = camera.position.distanceTo(controls.target);
     const fov = (camera.fov * Math.PI) / 180;
     cartoState.metersPerPx = (sim.grid.metersPerUnit * 2 * dist * Math.tan(fov / 2)) / Math.max(1, H);
@@ -332,11 +331,14 @@ export function createSceneManager(canvas) {
     canvas.removeEventListener('pointerup', onUp);
     canvas.removeEventListener('pointercancel', onUp);
     canvas.removeEventListener('pointerleave', onLeave);
+    canvas.removeEventListener('webglcontextlost', onContextLost);
     window.removeEventListener('resize', resize);
     controls.dispose();
+    csm.disable();
     layers.dispose();
     props.dispose();
     waterSys.dispose();
+    windSand.dispose();
     overlays.dispose();
     hazard.dispose();
     atm.dispose();

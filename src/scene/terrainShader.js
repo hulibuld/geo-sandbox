@@ -10,6 +10,8 @@ attribute float aMoisture;
 attribute float aDitch;
 attribute float aErode;
 attribute float aRealH;
+attribute float aSlope;
+varying float vSlope;
 varying vec2 vGeoUv;
 varying vec3 vGeoWorld;
 varying vec3 vGeoNormal;
@@ -23,7 +25,7 @@ varying float vIsSkirt;
 
 const VERT_BODY = `
 vGeoUv = vec2((position.x + 1.0) * 0.5, (-position.z + 1.0) * 0.5);
-vVeg = aVeg; vMoist = aMoisture; vDitch = aDitch; vErode = aErode; vRealH = aRealH;
+vVeg = aVeg; vMoist = aMoisture; vDitch = aDitch; vErode = aErode; vRealH = aRealH; vSlope = aSlope;
 vIsSkirt = step(aVeg, -0.5);
 vGeoWorld = (modelMatrix * vec4(position, 1.0)).xyz;
 vGeoNormal = normalize(mat3(modelMatrix) * normal);
@@ -55,6 +57,7 @@ varying float vMoist;
 varying float vDitch;
 varying float vErode;
 varying float vRealH;
+varying float vSlope;
 varying float vIsSkirt;
 float gHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float gNoise(vec2 p){
@@ -70,7 +73,7 @@ float gFbm(vec2 p, float d){
 
 const FRAG_COLOR = `
 vec3 geoN = normalize(vGeoNormal);
-float slopeRad = acos(clamp(geoN.y, 0.0, 1.0));
+float slopeRad = clamp(vSlope, 0.0, 1.0) * 1.047;
 float n = gFbm(vGeoWorld.xz * 22.0, uDetail);
 float elevN = clamp((vGeoWorld.y - uMinY) / max(0.001, uMaxY - uMinY), 0.0, 1.0);
 vec3 col;

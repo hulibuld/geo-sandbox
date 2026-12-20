@@ -110,9 +110,10 @@ export function sculptGrid(baseGrid, delta, erosionShown) {
 }
 
 // erosionStep：调用冻结 streamPower 与 erodeStep 推进一步，把下切量写入目标层；返回本步最大下切。
+// 单步下切封顶 2.2m（< 2.5m），保证河谷温和渐进下切，河床与水面每步同步贴地。
 export function erosionStep(grid, erosion, opts = {}) {
   const sp = streamPower(grid, { threshold: opts.threshold || 80 });
-  const drop = erodeStep(grid, sp, opts);
+  const drop = erodeStep(grid, sp, { maxDrop: 2.2, kStep: 1.1, ...opts });
   const stepMax = advanceErosion(erosion.target, drop, EROSION_MAX_M);
   erosion.maxStep = Math.max(erosion.maxStep, stepMax);
   erosion.animating = stepMax > 0.01;

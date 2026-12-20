@@ -1,5 +1,7 @@
-// src/scene/ambientTrees.js —— 自然背景林（按基底植被比例生成，与玩家主动种的防灾树区分）。
-import { InstancedMesh, CylinderGeometry, ConeGeometry, Object3D, Color } from 'three';
+// src/scene/ambientTrees.js —— 自然背景林（程序化针叶松 + 阔叶林实例化，与玩家主动种的防灾树区分）。
+import { InstancedMesh, Object3D, Color } from 'three';
+import { buildTreeGeometries } from './treeBuilder.js';
+import { layoutCells } from './houseLayout.js';
 
 const MAX_AMBIENT = 540;
 const LEAF_A = new Color('#3d6b3a');
@@ -11,18 +13,21 @@ function hash01(n) {
   return x - Math.floor(x);
 }
 
-export function createAmbientTrees(group, leafMat, trunkMat) {
-  const trunkGeo = new CylinderGeometry(0.006, 0.009, 0.04, 5);
-  trunkGeo.translate(0, 0.02, 0);
-  const crownGeo = new ConeGeometry(0.044, 0.078, 7);
-  crownGeo.translate(0, 0.074, 0);
-  const trunks = new InstancedMesh(trunkGeo, trunkMat, MAX_AMBIENT);
-  const crowns = new InstancedMesh(crownGeo, leafMat, MAX_AMBIENT);
-  trunks.castShadow = true;
-  crowns.castShadow = true;
-  trunks.count = 0;
-  crowns.count = 0;
-  group.add(trunks, crowns);
+export function createAmbientTrees(group, leafMat, trunkMat, treeGeos) {
+  const geos = treeGeos || buildTreeGeometries();
+  const ownGeos = !treeGeos;
+  const bTrunks = new InstancedMesh(geos.broadleaf.trunk, trunkMat, MAX_AMBIENT);
+  const bCrowns = new InstancedMesh(geos.broadleaf.foliage, leafMat, MAX_AMBIENT);
+  const cTrunks = new InstancedMesh(geos.conifer.trunk, trunkMat, MAX_AMBIENT);
+  const cCrowns = new InstancedMesh(geos.conifer.foliage, leafMat, MAX_AMBIENT);
+  const meshes = [bTrunks, bCrowns, cTrunks, cCrowns];
+  for (const m of meshes) {
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.count = 0;
+    m.frustumCulled = false;
+  }
+  group.add(...meshes);
   const dummy = new Object3D();
   let sig = '';
 
@@ -30,40 +35,60 @@ export function createAmbientTrees(group, leafMat, trunkMat) {
     const key = `${sim.baseVeg}|${sim.version}|${sim.ve}|${N}|${qq.ambientTreeCap}`;
     if (key === sig) return;
     sig = key;
-    let ai = 0;
-    const target = Math.min(MAX_AMBIENT, Math.round((sim.baseVeg || 0) * qq.ambientTreeCap));
+    let bi = 0;
+    let ci = 0;
+    const houses = layoutCells(sim.grid, sim.houses.map((h) => h.k));
+    const target = Math.min(MAX_AMBIENT, Math.round((sim.baseVeg || 0) * qq.ambientTreeCap * 0.28));
     for (let n = 0; n < target; n++) {
       const hx = hash01(n * 3 + 11);
       const hz = hash01(n * 3 + 29);
       const wx = (hx * 2 - 1) * 0.92;
       const wy = (hz * 2 - 1) * 0.92;
-      const ci = Math.max(0, Math.min(N - 1, Math.round(((wx + 1) / 2) * (N - 1))));
+      const ci0 = Math.max(0, Math.min(N - 1, Math.round(((wx + 1) / 2) * (N - 1))));
       const cj = Math.max(0, Math.min(N - 1, Math.round(((wy + 1) / 2) * (N - 1))));
-      if (sim.int.treeCenter[cj * N + ci]) continue;
-      const gy = terrain ? terrain.heightAtWorld(wx, wy) : cellY(cj * N + ci);
+      if (sim.int.treeCenter[cj * N + ci0]) continue;
+      let nearHouse = false;
+      for (const hp of houses) {
+        if (Math.hypot(wx - hp.vx, wy - hp.vy) < 0.13) { nearHouse = true; break; }
+      }
+      if (nearHouse) continue;
+      const gy = terrain ? terrain.heightAtWorld(wx, wy) : cellY(cj * N + ci0);
       const sc = 0.62 + hash01(n * 5 + 7) * 0.5;
       dummy.position.set(wx, gy, -wy);
       dummy.rotation.set(0, hx * 6.28, 0);
       dummy.scale.set(sc, sc, sc);
       dummy.updateMatrix();
-      trunks.setMatrixAt(ai, dummy.matrix);
-      crowns.setMatrixAt(ai, dummy.matrix);
-      crowns.setColorAt(ai, hx < 0.34 ? LEAF_A : hx < 0.68 ? LEAF_B : LEAF_C);
-      ai++;
+      const col = hx < 0.34 ? LEAF_A : hx < 0.68 ? LEAF_B : LEAF_C;
+      if (hash01(n * 7 + 3) < 0.55 && bi < MAX_AMBIENT) {
+        bTrunks.setMatrixAt(bi, dummy.matrix);
+        bCrowns.setMatrixAt(bi, dummy.matrix);
+        bCrowns.setColorAt(bi, col);
+        bi++;
+      } else if (ci < MAX_AMBIENT) {
+        cTrunks.setMatrixAt(ci, dummy.matrix);
+        cCrowns.setMatrixAt(ci, dummy.matrix);
+        cCrowns.setColorAt(ci, col);
+        ci++;
+      }
     }
-    trunks.count = ai;
-    crowns.count = ai;
-    trunks.instanceMatrix.needsUpdate = true;
-    crowns.instanceMatrix.needsUpdate = true;
-    if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
+    bTrunks.count = bi;
+    bCrowns.count = bi;
+    cTrunks.count = ci;
+    cCrowns.count = ci;
+    for (const m of meshes) m.instanceMatrix.needsUpdate = true;
+    if (bCrowns.instanceColor) bCrowns.instanceColor.needsUpdate = true;
+    if (cCrowns.instanceColor) cCrowns.instanceColor.needsUpdate = true;
   }
 
   function dispose() {
-    group.remove(trunks, crowns);
-    trunkGeo.dispose();
-    crownGeo.dispose();
-    trunks.dispose();
-    crowns.dispose();
+    group.remove(...meshes);
+    for (const m of meshes) m.dispose();
+    if (ownGeos) {
+      for (const sp of ['broadleaf', 'conifer']) {
+        geos[sp].trunk.dispose();
+        geos[sp].foliage.dispose();
+      }
+    }
   }
 
   return { update, dispose };

@@ -1,12 +1,13 @@
-// src/scene/PropsLayer.js —— 红瓦白墙民居 2.2×、旧址残框与搬迁弧线、三层树冠、U 形沟衬、扶壁挡墙。
+// src/scene/PropsLayer.js —— 程序化民居（四坡挑檐瓦顶/门廊/窗格）、程序化树木、旧址残框与搬迁弧线、沟衬与挡墙。
 import {
-  Group, InstancedMesh, BoxGeometry, CylinderGeometry, ConeGeometry,
-  MeshStandardMaterial, MeshBasicMaterial, Object3D, Color, Vector3,
-  BufferGeometry, Float32BufferAttribute, Line, LineBasicMaterial,
+  Group, InstancedMesh, BoxGeometry, MeshStandardMaterial, MeshBasicMaterial,
+  Object3D, Color, Vector3, BufferGeometry, Line, LineBasicMaterial, DoubleSide,
 } from 'three';
 import { heightToY } from './TerrainMesh.js';
 import { layoutCells } from './houseLayout.js';
 import { createAmbientTrees } from './ambientTrees.js';
+import { buildHouseGeometries } from './houseBuilder.js';
+import { buildTreeGeometries, createTreeWindUniforms, applyWindSway } from './treeBuilder.js';
 
 const MAX_HOUSES = 28;
 const MAX_TREES = 420;
@@ -33,53 +34,49 @@ export function createPropsLayer(scene) {
   const group = new Group();
   scene.add(group);
   const dummy = new Object3D();
+  const tmpCol = new Color();
   const whiteMat = new MeshStandardMaterial({ color: '#f7f4ec', roughness: 0.92 });
-  const roofMat = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.78 });
+  const roofMat = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.78, side: DoubleSide });
   const stoneMat = new MeshStandardMaterial({ color: '#8d8579', roughness: 0.95 });
   const ghostMat = new MeshBasicMaterial({ color: '#5b7c99', transparent: true, opacity: 0.3, depthWrite: false });
-  const leafMat = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.88 });
+  const leafMat = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.88, vertexColors: true, side: DoubleSide });
   const trunkMat = new MeshStandardMaterial({ color: '#5a4632', roughness: 0.95 });
   const concMat = new MeshStandardMaterial({ color: '#cfc9bc', roughness: 0.9 });
   const waterMat = new MeshStandardMaterial({ color: '#3f7fb5', roughness: 0.25, metalness: 0.1 });
   const wallMat = new MeshStandardMaterial({ color: '#b79c74', roughness: 0.92 });
   const capMat = new MeshStandardMaterial({ color: '#9a835f', roughness: 0.9 });
+  const doorMat = new MeshStandardMaterial({ color: '#4a3526', roughness: 0.86 });
+  const porchMat = new MeshStandardMaterial({ color: '#7a3f2c', roughness: 0.8, side: DoubleSide });
+  const windowMat = new MeshBasicMaterial({ color: '#ffb85c', transparent: true, opacity: 0 });
+  const wind = createTreeWindUniforms();
+  applyWindSway(leafMat, wind);
 
-  const wallGeo = new BoxGeometry(0.072, 0.044, 0.056); wallGeo.translate(0, 0.022, 0);
-  const roofGeo = new BoxGeometry(0.088, 0.036, 0.07); roofGeo.translate(0, 0.062, 0);
-  const baseGeo = new BoxGeometry(0.078, 0.062, 0.062); baseGeo.translate(0, -0.016, 0);
-  const ghostGeo = new BoxGeometry(0.078, 0.072, 0.062); ghostGeo.translate(0, 0.036, 0);
-  const winGeo = new BoxGeometry(0.05, 0.014, 0.006); winGeo.translate(0, 0.026, 0.029);
-  const ridgeGeo = new BoxGeometry(0.092, 0.009, 0.014); ridgeGeo.translate(0, 0.083, 0);
-  const chimneyGeo = new BoxGeometry(0.012, 0.032, 0.012); chimneyGeo.translate(0.024, 0.086, 0);
-  const windowMat = new MeshBasicMaterial({ color: '#ffc864', transparent: true, opacity: 0 });
-  const walls = inst(wallGeo, whiteMat, MAX_HOUSES);
-  const roofs = inst(roofGeo, roofMat, MAX_HOUSES);
-  const bases = inst(baseGeo, stoneMat, MAX_HOUSES);
+  const hg = buildHouseGeometries();
+  const ghostGeo = new BoxGeometry(0.078, 0.072, 0.062);
+  ghostGeo.translate(0, 0.036, 0);
+  const walls = inst(hg.wall, whiteMat, MAX_HOUSES);
+  const roofs = inst(hg.roof, roofMat, MAX_HOUSES);
+  const bases = inst(hg.base, stoneMat, MAX_HOUSES);
   const ghosts = inst(ghostGeo, ghostMat, MAX_HOUSES);
-  const windows = inst(winGeo, windowMat, MAX_HOUSES);
-  const ridges = inst(ridgeGeo, stoneMat, MAX_HOUSES);
-  const chimneys = inst(chimneyGeo, stoneMat, MAX_HOUSES);
-  walls.castShadow = true;
-  roofs.castShadow = true;
+  const windows = inst(hg.windows, windowMat, MAX_HOUSES);
+  const doors = inst(hg.door, doorMat, MAX_HOUSES);
+  const porches = inst(hg.porch, porchMat, MAX_HOUSES);
+  const ridges = inst(hg.ridge, stoneMat, MAX_HOUSES);
+  const chimneys = inst(hg.chimney, stoneMat, MAX_HOUSES);
+  for (const m of [walls, roofs, ridges, porches, chimneys]) m.castShadow = true;
+  for (const m of [walls, roofs, bases]) m.receiveShadow = true;
   windows.visible = false;
-  group.add(walls, roofs, bases, ghosts, windows, ridges, chimneys);
+  group.add(walls, roofs, bases, ghosts, windows, doors, porches, ridges, chimneys);
 
-  const trunkGeo = new CylinderGeometry(0.008, 0.012, 0.05, 6); trunkGeo.translate(0, 0.025, 0);
-  const c1Geo = new ConeGeometry(0.05, 0.085, 8); c1Geo.translate(0, 0.085, 0);
-  const c2Geo = new ConeGeometry(0.038, 0.07, 8); c2Geo.translate(0, 0.132, 0);
-  const c3Geo = new ConeGeometry(0.026, 0.056, 8); c3Geo.translate(0, 0.172, 0);
-  const c4Geo = new ConeGeometry(0.016, 0.042, 8); c4Geo.translate(0, 0.202, 0);
-  const trunks = inst(trunkGeo, trunkMat, MAX_TREES);
-  const c1 = inst(c1Geo, leafMat, MAX_TREES);
-  const c2 = inst(c2Geo, leafMat, MAX_TREES);
-  const c3 = inst(c3Geo, leafMat, MAX_TREES);
-  const c4 = inst(c4Geo, leafMat, MAX_TREES);
-  trunks.castShadow = true;
-  c1.castShadow = true;
-  c2.castShadow = true;
-  group.add(trunks, c1, c2, c3, c4);
-
-  const ambient = createAmbientTrees(group, leafMat, trunkMat);
+  const treeGeos = buildTreeGeometries();
+  const tTrunk = inst(treeGeos.conifer.trunk, trunkMat, MAX_TREES);
+  const tCrown = inst(treeGeos.conifer.foliage, leafMat, MAX_TREES);
+  tTrunk.castShadow = true;
+  tCrown.castShadow = true;
+  tTrunk.receiveShadow = true;
+  tCrown.receiveShadow = true;
+  group.add(tTrunk, tCrown);
+  const ambient = createAmbientTrees(group, leafMat, trunkMat, treeGeos);
 
   const dBaseGeo = new BoxGeometry(0.046, 0.01, 0.052); dBaseGeo.translate(0, 0.005, 0);
   const dWallAGeo = new BoxGeometry(0.046, 0.02, 0.008); dWallAGeo.translate(0, 0.016, 0.022);
@@ -146,27 +143,23 @@ export function createPropsLayer(scene) {
     }
   }
 
-  // update：仅在仿真版本、垂直夸大、民居状态或画质档位变化时重算实例矩阵。
+  // update：仅在仿真版本、垂直夸大、民居状态或画质档位变化时重算实例矩阵；风摆 uniform 每帧刷新。
   function update(sim, state, nowSec, terrain, sky, q) {
     const qq = q || { houseDetail: 0, treeTiers: 2, ambientTreeCap: 160 };
+    wind.uTime.value = nowSec;
+    wind.uWindSpeed.value = sim.weather ? sim.weather.windSpeed : 6;
     const dmg = sim.houses.map((h) => (h.damaged ? 1 : 0) + (h.relocated ? 2 : 0)).join('');
     const nextSig = `${sim.version}|${sim.ve}|${sim.grid.N}|${dmg}|${state.showBase}|${qq.houseDetail}|${qq.treeTiers}|${qq.ambientTreeCap}|${sim.baseVeg}`;
-    if (nextSig === sig) {
-      const lights = sky ? sky.villageLights : 0;
-      windowMat.opacity = lights;
-      windows.visible = lights > 0.02;
-      return;
-    }
-    sig = nextSig;
     const lights = sky ? sky.villageLights : 0;
+    const night = sky ? sky.nightFactor : 0;
     windowMat.opacity = lights;
-    windows.visible = lights > 0.02;
+    windows.visible = night > 0.25 && lights > 0.02;
+    if (nextSig === sig) return;
+    sig = nextSig;
     const ultraHouse = qq.houseDetail === 1;
-    const ultraTree = qq.treeTiers >= 4;
     const grid = sim.grid;
     const N = grid.N;
     const cellY = (k) => (terrain ? terrain.heightAtCell(k) : heightToY(grid.data[k], sim.datum, sim.ve));
-    // 民居落位取屋基足迹内最高地表，避免 2.2× 民居在缓坡/阶地上被上坡侧地形埋住。
     const footY = (vx, vy, k) => {
       let m = terrain ? terrain.heightAtWorld(vx, vy) : heightToY(grid.data[k], sim.datum, sim.ve);
       for (const [dx, dy] of [[0.028, 0], [-0.028, 0], [0, 0.028], [0, -0.028]]) {
@@ -190,10 +183,12 @@ export function createPropsLayer(scene) {
       walls.setMatrixAt(hi, dummy.matrix);
       bases.setMatrixAt(hi, dummy.matrix);
       windows.setMatrixAt(hi, dummy.matrix);
-      if (ultraHouse) {
-        ridges.setMatrixAt(hi, dummy.matrix);
-        chimneys.setMatrixAt(hi, dummy.matrix);
-      }
+      doors.setMatrixAt(hi, dummy.matrix);
+      porches.setMatrixAt(hi, dummy.matrix);
+      ridges.setMatrixAt(hi, dummy.matrix);
+      if (ultraHouse) chimneys.setMatrixAt(hi, dummy.matrix);
+      const litK = hash01(h.id * 13.7) > 0.22 ? 0.6 + 0.5 * hash01(h.id * 7.1) : 0.16;
+      windows.setColorAt(hi, tmpCol.setRGB(litK, litK, litK));
       if (h.damaged) {
         dummy.position.set(vp.vx + 0.006, y + 0.004, -vp.vy + 0.004);
         dummy.rotation.set(0.16, dummy.rotation.y, 0.22);
@@ -212,21 +207,14 @@ export function createPropsLayer(scene) {
         ghosts.setMatrixAt(gi++, dummy.matrix);
       }
     }
-    walls.count = hi;
-    roofs.count = hi;
-    bases.count = hi;
-    ghosts.count = gi;
-    windows.count = hi;
-    ridges.count = ultraHouse ? hi : 0;
-    chimneys.count = ultraHouse ? hi : 0;
-    walls.instanceMatrix.needsUpdate = true;
-    roofs.instanceMatrix.needsUpdate = true;
-    bases.instanceMatrix.needsUpdate = true;
-    ghosts.instanceMatrix.needsUpdate = true;
-    windows.instanceMatrix.needsUpdate = true;
-    ridges.instanceMatrix.needsUpdate = true;
-    chimneys.instanceMatrix.needsUpdate = true;
+    walls.count = hi; roofs.count = hi; bases.count = hi; ghosts.count = gi;
+    windows.count = hi; doors.count = hi; porches.count = hi;
+    ridges.count = hi; chimneys.count = ultraHouse ? hi : 0;
+    for (const m of [walls, roofs, bases, ghosts, windows, doors, porches, ridges, chimneys]) {
+      m.instanceMatrix.needsUpdate = true;
+    }
     if (roofs.instanceColor) roofs.instanceColor.needsUpdate = true;
+    if (windows.instanceColor) windows.instanceColor.needsUpdate = true;
 
     let ti = 0;
     for (let k = 0; k < sim.int.treeCenter.length && ti < MAX_TREES; k++) {
@@ -241,33 +229,16 @@ export function createPropsLayer(scene) {
       dummy.rotation.set(0, h1 * 6.28, 0);
       dummy.scale.set(sc, sc, sc);
       dummy.updateMatrix();
-      trunks.setMatrixAt(ti, dummy.matrix);
-      c1.setMatrixAt(ti, dummy.matrix);
-      c2.setMatrixAt(ti, dummy.matrix);
-      if (ultraTree) {
-        c3.setMatrixAt(ti, dummy.matrix);
-        c4.setMatrixAt(ti, dummy.matrix);
-      }
-      const col = h1 < 0.34 ? LEAF_A : h1 < 0.68 ? LEAF_B : LEAF_C;
-      c1.setColorAt(ti, col);
-      c2.setColorAt(ti, col);
-      if (ultraTree) { c3.setColorAt(ti, col); c4.setColorAt(ti, col); }
+      tTrunk.setMatrixAt(ti, dummy.matrix);
+      tCrown.setMatrixAt(ti, dummy.matrix);
+      tCrown.setColorAt(ti, h1 < 0.34 ? LEAF_A : h1 < 0.68 ? LEAF_B : LEAF_C);
       ti++;
     }
-    trunks.count = ti;
-    c1.count = ti;
-    c2.count = ti;
-    c3.count = ultraTree ? ti : 0;
-    c4.count = ultraTree ? ti : 0;
-    trunks.instanceMatrix.needsUpdate = true;
-    c1.instanceMatrix.needsUpdate = true;
-    c2.instanceMatrix.needsUpdate = true;
-    c3.instanceMatrix.needsUpdate = true;
-    c4.instanceMatrix.needsUpdate = true;
-    if (c1.instanceColor) c1.instanceColor.needsUpdate = true;
-    if (c2.instanceColor) c2.instanceColor.needsUpdate = true;
-    if (c3.instanceColor) c3.instanceColor.needsUpdate = true;
-    if (c4.instanceColor) c4.instanceColor.needsUpdate = true;
+    tTrunk.count = ti;
+    tCrown.count = ti;
+    tTrunk.instanceMatrix.needsUpdate = true;
+    tCrown.instanceMatrix.needsUpdate = true;
+    if (tCrown.instanceColor) tCrown.instanceColor.needsUpdate = true;
 
     ambient.update(sim, cellY, terrain, N, qq);
 
@@ -287,14 +258,8 @@ export function createPropsLayer(scene) {
       dWater.setMatrixAt(di, dummy.matrix);
       di++;
     }
-    dBase.count = di;
-    dWallA.count = di;
-    dWallB.count = di;
-    dWater.count = di;
-    dBase.instanceMatrix.needsUpdate = true;
-    dWallA.instanceMatrix.needsUpdate = true;
-    dWallB.instanceMatrix.needsUpdate = true;
-    dWater.instanceMatrix.needsUpdate = true;
+    dBase.count = di; dWallA.count = di; dWallB.count = di; dWater.count = di;
+    for (const m of [dBase, dWallA, dWallB, dWater]) m.instanceMatrix.needsUpdate = true;
 
     let wi = 0;
     for (let k = 0; k < sim.int.wall.length && wi < MAX_WALL; k++) {
@@ -304,18 +269,15 @@ export function createPropsLayer(scene) {
       const [wx, wy] = grid.toWorld(i, j);
       dummy.position.set(wx, cellY(k), -wy);
       dummy.rotation.set(0, downhillAngle(grid, i, j), 0);
+      dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       wBody.setMatrixAt(wi, dummy.matrix);
       wCap.setMatrixAt(wi, dummy.matrix);
       wButt.setMatrixAt(wi, dummy.matrix);
       wi++;
     }
-    wBody.count = wi;
-    wCap.count = wi;
-    wButt.count = wi;
-    wBody.instanceMatrix.needsUpdate = true;
-    wCap.instanceMatrix.needsUpdate = true;
-    wButt.instanceMatrix.needsUpdate = true;
+    wBody.count = wi; wCap.count = wi; wButt.count = wi;
+    for (const m of [wBody, wCap, wButt]) m.instanceMatrix.needsUpdate = true;
 
     updateArcs(sim, cellY, grid, cur, org, terrain);
   }
@@ -323,9 +285,16 @@ export function createPropsLayer(scene) {
   function dispose() {
     scene.remove(group);
     ambient.dispose();
-    for (const m of [walls, roofs, bases, ghosts, trunks, c1, c2, c3, dBase, dWallA, dWallB, dWater, wBody, wCap, wButt]) {
-      m.geometry.dispose();
+    const owned = [walls, roofs, bases, ghosts, windows, doors, porches, ridges, chimneys,
+      tTrunk, tCrown, dBase, dWallA, dWallB, dWater, wBody, wCap, wButt];
+    for (const m of owned) m.geometry.dispose();
+    for (const sp of ['broadleaf', 'conifer']) {
+      treeGeos[sp].trunk.dispose();
+      treeGeos[sp].foliage.dispose();
     }
+    const mats = [whiteMat, roofMat, stoneMat, ghostMat, leafMat, trunkMat, concMat,
+      waterMat, wallMat, capMat, doorMat, porchMat, windowMat];
+    for (const m of mats) m.dispose();
   }
 
   return { update, dispose, group };
