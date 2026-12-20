@@ -1,7 +1,7 @@
 // src/scene/GeoOverlays.js —— 等高线/示坡线、A–B 贴地采样带与立杆、测距尺、钻孔标钉、公里格网、风矢、部位标钉。
 import {
   Group, BufferGeometry, BufferAttribute, Float32BufferAttribute, LineSegments, Line, LineBasicMaterial,
-  Mesh, MeshBasicMaterial, CylinderGeometry, SphereGeometry, ConeGeometry, Vector3, Color, DoubleSide,
+  Mesh, MeshBasicMaterial, CylinderGeometry, SphereGeometry, ConeGeometry, Vector3, DoubleSide,
 } from 'three';
 import { contourSegments, sampleLine } from '../core/physics/core.js';
 import { contourStepM, partLabels } from '../core/geoAnalysis.js';
@@ -46,7 +46,7 @@ export function createGeoOverlays(scene) {
   const ribbonOuter = new Mesh(new BufferGeometry(), new MeshBasicMaterial({
     color: '#161b20', side: DoubleSide, transparent: true, opacity: 0.92,
   }));
-  const ribbonInner = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
+  const ribbonInner = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: '#d6382b', side: DoubleSide }));
   ribbonOuter.frustumCulled = false;
   ribbonInner.frustumCulled = false;
   ribbonOuter.renderOrder = 3;
@@ -205,15 +205,11 @@ export function createGeoOverlays(scene) {
     pole.position.set(pt[0], groundY(sim, pt[0], pt[1], terrain), -pt[1]);
   }
 
-  function buildStrip(sim, a, b, terrain, halfW, lift, withColor) {
+  function buildStrip(sim, a, b, terrain, halfW, lift) {
     const grid = sim.grid;
     const sl = sampleLine(grid, a, b, 96);
     const pos = new Float32Array(sl.n * 6);
-    const col = withColor ? new Float32Array(sl.n * 6) : null;
     const idx = new Uint16Array((sl.n - 1) * 6);
-    const cA = new Color('#e23b2a');
-    const cB = new Color('#2468e8');
-    const tmp = new Color();
     for (let k = 0; k < sl.n; k++) {
       const [wx, wy] = grid.toWorld(sl.i[k], sl.j[k]);
       const [px, py] = grid.toWorld(sl.i[Math.max(0, k - 1)], sl.j[Math.max(0, k - 1)]);
@@ -228,11 +224,6 @@ export function createGeoOverlays(scene) {
       const p0 = k * 6;
       pos[p0] = wx + ox; pos[p0 + 1] = y; pos[p0 + 2] = -(wy + oy);
       pos[p0 + 3] = wx - ox; pos[p0 + 4] = y; pos[p0 + 5] = -(wy - oy);
-      if (col) {
-        tmp.copy(cA).lerp(cB, k / (sl.n - 1));
-        col[p0] = tmp.r; col[p0 + 1] = tmp.g; col[p0 + 2] = tmp.b;
-        col[p0 + 3] = tmp.r; col[p0 + 4] = tmp.g; col[p0 + 5] = tmp.b;
-      }
       if (k < sl.n - 1) {
         const q = k * 6;
         const v = k * 2;
@@ -242,7 +233,6 @@ export function createGeoOverlays(scene) {
     }
     const geo = new BufferGeometry();
     geo.setAttribute('position', new Float32BufferAttribute(pos, 3));
-    if (col) geo.setAttribute('color', new Float32BufferAttribute(col, 3));
     geo.setIndex(new BufferAttribute(idx, 1));
     return geo;
   }
@@ -254,8 +244,8 @@ export function createGeoOverlays(scene) {
     ribbonSig = sig;
     ribbonOuter.geometry.dispose();
     ribbonInner.geometry.dispose();
-    ribbonOuter.geometry = buildStrip(sim, a, b, terrain, 0.027, 0.012, false);
-    ribbonInner.geometry = buildStrip(sim, a, b, terrain, 0.017, 0.015, true);
+    ribbonOuter.geometry = buildStrip(sim, a, b, terrain, 0.031, 0.012);
+    ribbonInner.geometry = buildStrip(sim, a, b, terrain, 0.021, 0.015);
   }
 
   function updateMeasure(sim, state, terrain) {

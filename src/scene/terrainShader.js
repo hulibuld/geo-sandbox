@@ -41,6 +41,8 @@ const FRAG = `
 uniform sampler2D uOverlay;
 uniform vec3 uSoil;
 uniform vec3 uRock;
+uniform float uMinY;
+uniform float uMaxY;
 uniform float uLayer;
 uniform float uStorm;
 uniform float uTime;
@@ -83,11 +85,15 @@ void main() {
     float joint = smoothstep(0.46, 0.5, abs(fract(vWorld.y * 60.0 + n * 0.4) - 0.5));
     col *= 1.28 - joint * 0.10;
   } else {
-    vec3 soilC = uSoil * (0.86 + 0.26 * n);
-    vec3 rockC = uRock * (0.82 + 0.30 * vnoise(vWorld.xz * 11.0 + 3.7));
-    float rockMask = smoothstep(0.18, 0.50, slope + (n - 0.5) * 0.06);
-    col = mix(soilC, rockC, rockMask);
-    col *= 0.95 + n * 0.09;
+    // 真实层：按高程的分层设色（低地绿 → 丘陵黄绿 → 中低山赭黄 → 中山棕 → 高山灰 → 峰顶浅灰白）。
+    float t = clamp((vWorld.y - uMinY) / max(0.001, uMaxY - uMinY), 0.0, 1.0);
+    col = mix(vec3(0.30, 0.52, 0.34), vec3(0.47, 0.63, 0.36), smoothstep(0.00, 0.16, t));
+    col = mix(col, vec3(0.78, 0.76, 0.43), smoothstep(0.16, 0.36, t));
+    col = mix(col, vec3(0.80, 0.63, 0.36), smoothstep(0.36, 0.56, t));
+    col = mix(col, vec3(0.62, 0.43, 0.28), smoothstep(0.56, 0.74, t));
+    col = mix(col, vec3(0.52, 0.45, 0.40), smoothstep(0.74, 0.88, t));
+    col = mix(col, vec3(0.88, 0.86, 0.82), smoothstep(0.88, 1.00, t));
+    col *= 0.94 + n * 0.08;
     col *= mix(1.0, 0.80, uStorm);
   }
   if (uLayer > 0.5 && vIsSkirt < 0.5) {
@@ -159,6 +165,8 @@ export function createTerrainMaterial(initialOverlay) {
       uOverlay: { value: tex },
       uSoil: { value: new Color('#8a6a4a') },
       uRock: { value: new Color('#9a958c') },
+      uMinY: { value: 0 },
+      uMaxY: { value: 1 },
       uLayer: { value: 0 },
       uStorm: { value: 0 },
       uTime: { value: 0 },

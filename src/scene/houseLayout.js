@@ -1,8 +1,8 @@
 // src/scene/houseLayout.js —— 民居视觉排布：受损判定用真实格位（h.k），渲染时按最小间距松弛展开，避免 2.2× 民居互相黏连。
-const MIN_GAP = 0.12;
-const ITER = 44;
+const MIN_GAP = 0.135;
+const ITER = 48;
 const PULL = 0.018;
-const MAX_SHIFT = 0.34;
+const MAX_SHIFT = 0.38;
 let cacheKey = '';
 let cacheVal = null;
 

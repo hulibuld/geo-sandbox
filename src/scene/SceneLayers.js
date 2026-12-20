@@ -1,5 +1,5 @@
 // src/scene/SceneLayers.js —— 地形网格生命周期、渲染高度同步与 8 专题图层覆盖纹理填充。
-import { createTerrainMesh } from './TerrainMesh.js';
+import { createTerrainMesh, heightToY } from './TerrainMesh.js';
 import { resizeOverlayTexture } from './terrainShader.js';
 import { layoutCells } from './houseLayout.js';
 import { slopeAspect, catchmentAcc, contourStepM } from '../core/geoAnalysis.js';
@@ -149,6 +149,8 @@ export function createSceneLayers(scene, material) {
     const tone = TONES[sim.landformId] || TONES.alpine;
     u.uSoil.value.set(tone[0]);
     u.uRock.value.set(tone[1]);
+    u.uMinY.value = heightToY(sim.grid.min, sim.datum, sim.ve);
+    u.uMaxY.value = heightToY(sim.grid.max, sim.datum, sim.ve);
     u.uLayer.value = view;
     u.uStorm.value = sim.running ? 1 : (sim.done ? 0.35 : 0);
     u.uTime.value = nowSec;
