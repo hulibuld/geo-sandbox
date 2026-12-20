@@ -7,6 +7,7 @@ import { defaultVEFor } from '../core/scenarios.js';
 import { markLandformVisited } from '../core/assessment.js';
 import { setLocale, getLocale } from '../i18n/index.js';
 import { openWindow } from './windowStore.js';
+import { setMuted } from './viewActions.js';
 import {
   getState, getSim, notify, syncSim, selectScenario, switchLandformAction,
 } from './sandboxStore.js';
@@ -141,7 +142,7 @@ export function setWeather(patch) {
   notify();
 }
 export function setSunHour(h) {
-  getState().sunHour = Math.max(5, Math.min(20, Number(h) || 12));
+  getState().sunHour = Math.max(0, Math.min(23.95, Number(h) || 0));
   notify();
 }
 export function setSculptRadius(t) {
@@ -293,6 +294,17 @@ function applyLectureStep(step) {
     setCamera('persp');
   }
   syncSim();
+}
+export function focusAt(x, y) {
+  const s = getState();
+  s.focus = [x, y];
+  s.camPreset = 'focus';
+  s.camSeq = (s.camSeq || 0) + 1;
+  notify();
+}
+export function toggleMute() {
+  const s = getState();
+  setMuted(!s.muted);
 }
 export function openModal(name) { getState().modal = name; notify(); }
 export function closeModal() { getState().modal = null; notify(); }

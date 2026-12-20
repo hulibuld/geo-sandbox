@@ -18,6 +18,14 @@ export default function SceneLabelsOverlay() {
       if (!el) {
         el = document.createElement('div');
         el.className = cls;
+        if (id === 'ab-a' || id === 'ab-b') {
+          el.classList.add('is-drag');
+          el.addEventListener('pointerdown', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (viewBridge.startABDrag) viewBridge.startABDrag(id === 'ab-a' ? 'a' : 'b', ev);
+          });
+        }
         layer.appendChild(el);
         els.set(id, el);
       }
@@ -25,10 +33,23 @@ export default function SceneLabelsOverlay() {
     };
     const active = new Set();
     const out = { x: 0, y: 0, visible: false };
-    const put = (id, cls, text, x, y, z, liftPx = 0) => {
+    // 遮挡剔除：从相机到标签点 6 步采样，若中途地表高于视线则该标签隐藏。
+    const occluded = (x, y, z) => {
+      const cam = viewBridge.camera;
+      if (!cam || !viewBridge.heightAt) return false;
+      const p = cam.position;
+      for (let t = 0.12; t < 0.96; t += 0.14) {
+        const sx = p.x + (x - p.x) * t;
+        const sy = p.y + (y - p.y) * t;
+        const sz = p.z + (z - p.z) * t;
+        if (viewBridge.heightAt(sx, -sz) > sy) return true;
+      }
+      return false;
+    };
+    const put = (id, cls, text, x, y, z, liftPx = 0, hideOccluded = false) => {
       const el = getEl(id, cls);
       viewBridge.project(x, y, z, out);
-      if (!out.visible) {
+      if (!out.visible || (hideOccluded && occluded(x, y, z))) {
         el.style.display = 'none';
         return;
       }
@@ -43,6 +64,7 @@ export default function SceneLabelsOverlay() {
       const state = store.getState();
       if (!sim || !viewBridge.project) return;
       active.clear();
+      layer.classList.toggle('is-moving', !!state.cameraMoving);
       const grid = sim.grid;
       const s = state;
       const gy = (x, y) => (viewBridge.heightAt ? viewBridge.heightAt(x, y) : heightToY(grid.sample(x, y), sim.datum, sim.ve));
@@ -64,18 +86,18 @@ export default function SceneLabelsOverlay() {
       if (on > 0) {
         const cx = ox / on;
         const cy = oy / on;
-        put('village', 'scene-tag tag-village', t('label.village', { n: on }), cx, gy(cx, cy) + 0.24, -cy, 4);
+        put('village', 'scene-tag tag-village', t('label.village', { n: on }), cx, gy(cx, cy) + 0.24, -cy, 4, true);
       }
       if (nn > 0) {
         const cx = nx / nn;
         const cy = ny / nn;
-        put('village-new', 'scene-tag tag-new', t('label.villageNew', { n: nn }), cx, gy(cx, cy) + 0.24, -cy, 4);
+        put('village-new', 'scene-tag tag-new', t('label.villageNew', { n: nn }), cx, gy(cx, cy) + 0.24, -cy, 4, true);
       }
       if (s.showParts) {
         const list = partLabels(sim) || [];
         for (let i = 0; i < list.length; i++) {
           const p = list[i];
-          put(`part-${i}`, 'scene-tag tag-part', p.text || p.kind, p.x, gy(p.x, p.y) + 0.11, -p.y, 4);
+          put(`part-${i}`, 'scene-tag tag-part', p.text || p.kind, p.x, gy(p.x, p.y) + 0.11, -p.y, 4, true);
         }
       }
       if (s.measureMode && s.measureA && s.measureB) {

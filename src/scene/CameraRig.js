@@ -1,12 +1,9 @@
-// src/scene/CameraRig.js —— 5 个测绘机位（斜视/正射/低角/村落/剖面）650ms 缓动飞行、地形防穿模与自动环绕。
+// src/scene/CameraRig.js —— 5 组测绘机位（35°–45° 低斜角全景/俯视/侧视/村落/剖面）、650ms 缓动飞行与 5 点防穿模。
 import { Vector3 } from 'three';
 import { heightToY } from './TerrainMesh.js';
 
-const PRESETS = {
-  persp: { pos: [2.7, 2.5, 3.1], target: [0, 0.25, 0] },
-  top: { pos: [0, 4.3, 0.02], target: [0, 0, 0] },
-  low: { pos: [3.0, 0.85, 1.5], target: [0, 0.3, 0] },
-};
+const POLAR = (52 * Math.PI) / 180; // 极角 52° → 仰角 38°，落在 35°–45° 低斜角区间
+const DIST = 2.65;
 
 function easeInOutCubic(k) {
   return k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
@@ -14,16 +11,24 @@ function easeInOutCubic(k) {
 function groundY(sim, x, y) {
   return heightToY(sim.grid.sample(x, y), sim.datum, sim.ve);
 }
-// 抬高相机并检查视线沿途，保证机位与飞行路径不钻进地形模型。
-function keepAbove(sim, pos, target, minCam = 0.6) {
-  const g = groundY(sim, pos.x, -pos.z);
+// 5 点地形净空：中心 + 半径 0.16 的四个采样点取最高地表。
+function maxGround(sim, pos, radius = 0.16) {
+  let m = groundY(sim, pos.x, -pos.z);
+  for (const [dx, dz] of [[radius, 0], [-radius, 0], [0, radius], [0, -radius]]) {
+    const g = groundY(sim, pos.x + dx, -(pos.z + dz));
+    if (g > m) m = g;
+  }
+  return m;
+}
+function keepAbove(sim, pos, target, minCam = 0.45) {
+  const g = maxGround(sim, pos);
   if (pos.y < g + minCam) pos.y = g + minCam;
-  for (const t of [0.25, 0.5, 0.75]) {
+  for (const t of [0.15, 0.35, 0.55, 0.75]) {
     const x = pos.x + (target.x - pos.x) * t;
     const z = pos.z + (target.z - pos.z) * t;
     const y = pos.y + (target.y - pos.y) * t;
-    const gy = groundY(sim, x, -z) + 0.1;
-    if (y < gy) pos.y += (gy - y) / (1 - t) + 0.04;
+    const gy = groundY(sim, x, -z) + 0.12;
+    if (y < gy) pos.y += (gy - y) / (1 - t) + 0.05;
   }
   return pos;
 }
@@ -34,27 +39,22 @@ export function createCameraRig(camera, controls) {
   function resolve(preset, sim, state) {
     let pos;
     let target;
-    if (preset === 'persp' && sim && sim.houses.length) {
-      // 斜视全景以村落为构图锚点：进场即见红瓦村落，且不落在底栏遮挡区。
-      let sx = 0;
-      let sy = 0;
-      for (const h of sim.houses) { sx += h.x; sy += h.y; }
-      const vx = sx / sim.houses.length;
-      const vy = sy / sim.houses.length;
-      const vz = -vy;
-      const vh = heightToY(sim.grid.sample(vx, vy), sim.datum, sim.ve);
-      const ty = Math.min(1.3, Math.max(0.1, vh * 0.85));
-      pos = new Vector3(vx * 2.2 - 0.9, ty + 2.9, vz * 2.2 + 3.0);
-      target = new Vector3(vx * 0.28, ty, vz * 0.22);
-    } else if (preset === 'village' && sim && sim.houses.length) {
+    if (sim && sim.houses.length && (preset === 'persp' || preset === 'village')) {
       let sx = 0;
       let sy = 0;
       for (const h of sim.houses) { sx += h.x; sy += h.y; }
       const cx = sx / sim.houses.length;
       const cy = sy / sim.houses.length;
       const gh = groundY(sim, cx, cy);
-      pos = new Vector3(cx + 0.92, gh + 0.7, -cy + 1.02);
-      target = new Vector3(cx, gh + 0.08, -cy);
+      if (preset === 'persp') {
+        const az = 0.86;
+        const r = Math.sin(POLAR) * DIST;
+        pos = new Vector3(cx + Math.sin(az) * r, gh + 0.12 + Math.cos(POLAR) * DIST, -cy + Math.cos(az) * r);
+        target = new Vector3(cx, gh + 0.12, -cy);
+      } else {
+        pos = new Vector3(cx + 0.92, gh + 0.7, -cy + 1.02);
+        target = new Vector3(cx, gh + 0.08, -cy);
+      }
     } else if (preset === 'profile' && sim && state && state.profile) {
       const a = state.profile.a;
       const b = state.profile.b;
@@ -68,6 +68,12 @@ export function createCameraRig(camera, controls) {
       const gh = groundY(sim, mx, my);
       pos = new Vector3(mx + nx * 2.75, gh + 0.8, -(my + ny * 2.75));
       target = new Vector3(mx, gh + 0.12, -my);
+    } else if (preset === 'focus' && sim && state && state.focus) {
+      const fx = state.focus[0];
+      const fy = state.focus[1];
+      const gh = groundY(sim, fx, fy);
+      pos = new Vector3(fx + 0.75, gh + 1.05, -fy + 0.85);
+      target = new Vector3(fx, gh + 0.1, -fy);
     } else if (preset === 'low' && sim) {
       const gh = groundY(sim, 0, 0);
       pos = new Vector3(3.0, gh + 0.9, 1.5);
@@ -77,12 +83,11 @@ export function createCameraRig(camera, controls) {
       pos = new Vector3(0, topY, 0.02);
       target = new Vector3(0, 0, 0);
     } else {
-      const p = PRESETS[preset] || PRESETS.persp;
-      pos = new Vector3(...p.pos);
-      target = new Vector3(...p.target);
+      pos = new Vector3(2.7, 2.5, 3.1);
+      target = new Vector3(0, 0.25, 0);
     }
     if (sim) {
-      keepAbove(sim, pos, target, preset === 'top' ? 1.0 : 0.55);
+      keepAbove(sim, pos, target, preset === 'top' ? 1.0 : 0.5);
       if (pos.y < target.y + 0.25) pos.y = target.y + 0.25;
     }
     return { pos, target };
@@ -109,8 +114,8 @@ export function createCameraRig(camera, controls) {
     camera.position.lerpVectors(anim.fromPos, anim.toPos, e);
     controls.target.lerpVectors(anim.fromTgt, anim.toTgt, e);
     if (sim) {
-      const g = groundY(sim, camera.position.x, -camera.position.z) + 0.22;
-      if (camera.position.y < g) camera.position.y = g;
+      const g = maxGround(sim, camera.position);
+      if (camera.position.y < g + 0.45) camera.position.y = g + 0.45;
     }
     if (k >= 1) anim = null;
     return true;

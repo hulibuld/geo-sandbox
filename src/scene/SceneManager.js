@@ -1,7 +1,7 @@
 // src/scene/SceneManager.js —— 3D 渲染循环、轨道控制、3D 直接拖拽 A/B、笔刷/搬迁/测距/钻孔拾取与比例尺状态。
 import {
-  WebGLRenderer, Scene, PerspectiveCamera, Vector3, Raycaster, Vector2, HemisphereLight,
-  DirectionalLight, PCFSoftShadowMap, SRGBColorSpace, MOUSE, TOUCH,
+  WebGLRenderer, Scene, PerspectiveCamera, Vector3, HemisphereLight,
+  DirectionalLight, PCFSoftShadowMap, PCFShadowMap, ACESFilmicToneMapping, SRGBColorSpace, MOUSE, TOUCH,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createTerrainMaterial } from './terrainShader.js';
@@ -12,19 +12,26 @@ import { createHazardOverlay } from './HazardOverlay.js';
 import { createBrushPreview } from './BrushPreview.js';
 import { createAtmosphere } from './Atmosphere.js';
 import { createCameraRig } from './CameraRig.js';
+import { createTerrainPicker } from './terrainPick.js';
+import { createWaterSystem } from './waterSystem.js';
 import { heightToY } from './TerrainMesh.js';
 import { evaluateRelocationSite } from '../core/relocation.js';
+import { getQualitySpec } from '../core/qualityConfig.js';
+import { tickFps, resetFpsMonitor } from '../core/fpsMonitor.js';
 import * as store from '../store/sandboxStore.js';
 import * as act from '../store/geoActions.js';
+import { setCameraMoving } from '../store/viewActions.js';
 
 export const cartoState = { metersPerPx: 1, azimuth: 0, zoom: 1, distance: 4 };
-export const viewBridge = { project: null, heightAt: null, getSize: () => ({ W: 1, H: 1 }) };
+export const viewBridge = { project: null, heightAt: null, getSize: () => ({ W: 1, H: 1 }), startABDrag: null };
 
 export function createSceneManager(canvas) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFSoftShadowMap;
+  renderer.toneMapping = ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.88;
   renderer.outputColorSpace = SRGBColorSpace;
   const scene = new Scene();
   const camera = new PerspectiveCamera(38, 1, 0.05, 120);
@@ -49,21 +56,58 @@ export function createSceneManager(canvas) {
   sun.shadow.camera.bottom = -1.7;
   sun.shadow.camera.near = 0.5;
   sun.shadow.camera.far = 14;
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.018;
   scene.add(sun);
+  let lastQualityId = '';
+  function applyQuality(q) {
+    if (q.id === lastQualityId) return;
+    lastQualityId = q.id;
+    renderer.setPixelRatio(Math.min(q.dprCap, window.devicePixelRatio || 1));
+    renderer.shadowMap.type = q.shadowSoft ? PCFSoftShadowMap : PCFShadowMap;
+    renderer.shadowMap.needsUpdate = true;
+    if (sun.shadow.mapSize.x !== q.shadowMapSize) {
+      sun.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
+      if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    }
+  }
   const material = createTerrainMaterial();
   const layers = createSceneLayers(scene, material);
   const props = createPropsLayer(scene);
   const overlays = createGeoOverlays(scene);
+  const waterSys = createWaterSystem(scene);
   const hazard = createHazardOverlay();
   scene.add(hazard.group);
   const brush = createBrushPreview();
   scene.add(brush.mesh);
   const atm = createAtmosphere(scene, renderer);
   const rig = createCameraRig(camera, controls);
-  controls.addEventListener('start', () => rig.cancel());
+  let moveTimer = 0;
+  controls.addEventListener('start', () => {
+    rig.cancel();
+    if (moveTimer) { clearTimeout(moveTimer); moveTimer = 0; }
+    setCameraMoving(true);
+  });
+  controls.addEventListener('end', () => {
+    if (moveTimer) clearTimeout(moveTimer);
+    moveTimer = setTimeout(() => { moveTimer = 0; setCameraMoving(false); }, 180);
+  });
+  // 5 点地形净空：手动旋转/平移时实时钳制，杜绝视角钻入模型内部。
+  function clampCameraAbove() {
+    const sim = store.getSim();
+    const terrain = layers.getTerrain();
+    if (!sim || !terrain) return;
+    let maxG = terrain.heightAtWorld(camera.position.x, -camera.position.z);
+    for (const [dx, dz] of [[0.16, 0], [-0.16, 0], [0, 0.16], [0, -0.16]]) {
+      const g = terrain.heightAtWorld(camera.position.x + dx, -camera.position.z + dz);
+      if (g > maxG) maxG = g;
+    }
+    if (camera.position.y < maxG + 0.25) camera.position.y = maxG + 0.25;
+  }
+  controls.addEventListener('change', clampCameraAbove);
 
-  const raycaster = new Raycaster();
-  const ndc = new Vector2();
+  const picker = createTerrainPicker(camera, canvas, () => layers.getTerrain());
+  const pointerCell = picker.pick;
   const tmpV = new Vector3();
   let W = 1;
   let H = 1;
@@ -88,57 +132,6 @@ export function createSceneManager(canvas) {
     camera.updateProjectionMatrix();
   }
 
-  // 解析式地形拾取：沿射线步进 + 二分，比逐三角形求交快一个量级，拖动时跟手。
-  function pointerCell(e) {
-    const terrain = layers.getTerrain();
-    if (!terrain) return null;
-    const rect = canvas.getBoundingClientRect();
-    ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-    raycaster.setFromCamera(ndc, camera);
-    const o = raycaster.ray.origin;
-    const d = raycaster.ray.direction;
-    let t0 = 0;
-    let t1 = 60;
-    for (const [p, v, lo, hi] of [[o.x, d.x, -1, 1], [o.y, d.y, 0, 4.5], [o.z, d.z, -1, 1]]) {
-      if (Math.abs(v) < 1e-8) {
-        if (p < lo || p > hi) return null;
-        continue;
-      }
-      let a = (lo - p) / v;
-      let b = (hi - p) / v;
-      if (a > b) { const q = a; a = b; b = q; }
-      if (a > t0) t0 = a;
-      if (b < t1) t1 = b;
-      if (t0 > t1) return null;
-    }
-    const hitAt = (t) => {
-      const x = o.x + d.x * t;
-      const y = o.y + d.y * t;
-      const z = o.z + d.z * t;
-      return { f: y - terrain.heightAtWorld(x, -z), pt: new Vector3(x, y, z) };
-    };
-    let prevT = t0;
-    if (hitAt(t0).f <= 0) return { ...terrain.cellOfPoint(hitAt(t0).pt), point: hitAt(t0).pt };
-    for (let s = 1; s <= 48; s++) {
-      const t = t0 + ((t1 - t0) * s) / 48;
-      const h = hitAt(t);
-      if (h.f <= 0) {
-        let lo = prevT;
-        let hi = t;
-        for (let q = 0; q < 14; q++) {
-          const m = (lo + hi) / 2;
-          if (hitAt(m).f > 0) lo = m; else hi = m;
-        }
-        const tt = (lo + hi) / 2;
-        const res = hitAt(tt);
-        return { ...terrain.cellOfPoint(res.pt), point: res.pt };
-      }
-      prevT = t;
-    }
-    return null;
-  }
-
   function poleHit(sx, sy, pt, sim, terrain) {
     const y0 = terrain
       ? terrain.heightAtWorld(pt[0], pt[1])
@@ -146,7 +139,7 @@ export function createSceneManager(canvas) {
     const out = { x: 0, y: 0, visible: false };
     for (const dy of [0, 0.13, 0.26]) {
       viewBridge.project(pt[0], y0 + dy, -pt[1], out);
-      if (out.visible && Math.hypot(out.x - sx, out.y - sy) <= 28) return true;
+      if (out.visible && Math.hypot(out.x - sx, out.y - sy) <= 32) return true;
     }
     return false;
   }
@@ -259,6 +252,9 @@ export function createSceneManager(canvas) {
     const sim = store.getSim();
     const state = store.getState();
     if (!sim) return;
+    tickFps(ts);
+    const q = getQualitySpec(state.quality);
+    applyQuality(q);
     resize();
     if (state.camSeq !== lastCamSeq) {
       lastCamSeq = state.camSeq;
@@ -266,16 +262,16 @@ export function createSceneManager(canvas) {
     }
     rig.setOrbit(!!state.autoOrbit);
     rig.update(sim);
+    state._qualitySpec = q;
+    state._timeSec = ts / 1000;
+    const sunDir = atm.update(dt, state, sim, hemi, sun);
+    state._skyState = atm.getSkyState();
     const { terrain } = layers.update(sim, state, dt, ts / 1000);
     viewBridge.heightAt = (x, y) => terrain.heightAtWorld(x, y);
-    const sunDir = atm.update(dt, state, sim, hemi, sun);
-    const u = material.uniforms;
-    u.uSunDir.value.copy(sunDir);
-    u.uFogColor.value.copy(scene.fog.color);
-    u.uFogDensity.value = scene.fog.density;
-    props.update(sim, state, ts / 1000, terrain);
+    props.update(sim, state, ts / 1000, terrain, state._skyState, q);
+    waterSys.update(sim, state, dt, ts / 1000, terrain, q);
     overlays.update(sim, state, dt, ts / 1000, terrain);
-    hazard.update(sim, state, dt, ts / 1000, terrain);
+    hazard.update(sim, state, dt, ts / 1000, terrain, q);
     if (sim.running && !wasRunning) {
       try { act.setBeforeShot(canvas.toDataURL('image/jpeg', 0.72)); } catch (e) { /* 截图失败不影响仿真 */ }
     }
@@ -307,6 +303,11 @@ export function createSceneManager(canvas) {
     return out;
   };
   viewBridge.getSize = () => ({ W, H });
+  viewBridge.camera = camera;
+  viewBridge.startABDrag = (which, e) => {
+    const st = store.getState();
+    startABDrag(which, e, which === 'a' ? st.profile.a : st.profile.b);
+  };
 
   const downHost = canvas.parentElement || canvas;
   downHost.addEventListener('pointerdown', onDown, true);
@@ -335,6 +336,7 @@ export function createSceneManager(canvas) {
     controls.dispose();
     layers.dispose();
     props.dispose();
+    waterSys.dispose();
     overlays.dispose();
     hazard.dispose();
     atm.dispose();

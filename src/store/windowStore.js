@@ -1,6 +1,7 @@
-// src/store/windowStore.js —— 6 个右侧滑出侧栏面板的互斥显隐与本地记忆。
-export const WINDOW_IDS = ['contour2d', 'profile', 'threshold', 'borehole', 'inspector', 'compare'];
+// src/store/windowStore.js —— 右侧滑出侧栏面板的互斥显隐与本地记忆（含制图剖面双联）。
+export const WINDOW_IDS = ['mapprofile', 'contour2d', 'profile', 'threshold', 'borehole', 'inspector', 'compare'];
 export const WINDOW_DEFS = {
+  mapprofile: { w: 440, key: 'win.mapprofile' },
   contour2d: { w: 344, key: 'win.contour' },
   profile: { w: 380, key: 'win.profile' },
   threshold: { w: 356, key: 'win.threshold' },

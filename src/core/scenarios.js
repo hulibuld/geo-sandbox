@@ -1,15 +1,20 @@
 // src/core/scenarios.js —— 剧本、14 地貌（7 大地貌 + 7 部位预设）、3 沙丘子型与差异化 VE。
 import { makeGrid } from './physics/core.js';
 import { buildTerrain, PART_PRESETS as RAW_PARTS, DUNE_KINDS as RAW_DUNES, volcanoLayout } from './physics/terrain.core.js';
+import { buildHill } from './hillTerrain.js';
+
+// 默认进场剧本：西南高山峡谷（首屏即见峡谷、常态小河与红瓦村落）。
+export const DEFAULT_SCENARIO_ID = 'southwest_canyon';
+const SCENARIO_ALIAS = { southwest_gorge: 'southwest_canyon' };
 
 export const SCENARIOS = [
   {
-    id: 'zhejiang_hill', i18nKey: 'scenario.zhejiang', landformId: 'terrace', seed: 202601,
+    id: 'zhejiang_hill', i18nKey: 'scenario.zhejiang', landformId: 'hill', seed: 202610,
     defaultRain: 85, stormDurationSec: 25, budget: 100, village: { count: 12, zone: 'footslope' },
     goalDamageMaxPct: 15, debris: false, conclusionKey: 'result.conclusion.zhejiang',
   },
   {
-    id: 'southwest_gorge', i18nKey: 'scenario.southwest', landformId: 'alpine', seed: 202602,
+    id: 'southwest_canyon', i18nKey: 'scenario.southwest', landformId: 'alpine', seed: 202602,
     defaultRain: 90, stormDurationSec: 25, budget: 120, village: { count: 14, zone: 'fan' },
     goalDamageMaxPct: 15, debris: true, conclusionKey: 'result.conclusion.southwest',
   },
@@ -47,6 +52,7 @@ export const PART_PRESETS = RAW_PARTS.map((p) => ({
 export const DUNE_KINDS = RAW_DUNES.map((d, i) => ({ id: d.id, key: ['dune.barchan', 'dune.transverse', 'dune.longitudinal'][i] || d.id }));
 
 export function defaultVEFor(landformId) {
+  if (landformId === 'hill') return 2.6;
   const hit = LANDFORM_DEFAULTS[landformId];
   if (hit) return hit.defaultVE;
   const part = PART_PRESETS.find((p) => p.id === landformId);
@@ -67,7 +73,8 @@ export const RAIN_MIN = 10;
 export const RAIN_MAX = 100;
 
 export function scenarioById(id) {
-  return SCENARIOS.find((s) => s.id === id) || SCENARIOS[0];
+  const key = SCENARIO_ALIAS[id] || id;
+  return SCENARIOS.find((s) => s.id === key) || SCENARIOS[0];
 }
 
 // 火山默认无侧锥种子过滤：逐号递增直到 volcanoLayout(s).side === null。
@@ -101,6 +108,7 @@ export function buildScenarioGrid(scenario, landformId, seedOverride, opts = {})
   const rawId = landformId || scenario.landformId;
   let id = rawId;
   let seed = scenarioSeed(scenario, id, seedOverride);
+  if (id === 'hill') return buildHill(seed);
   if (id === 'volcano') seed = resolveSafeVolcanoSeed(seed, opts.forbidSidePeak !== false);
   const t = buildTerrain(id, { seed, duneKind: opts.duneKind, windDeg: opts.windDeg });
   const grid = makeGrid({ heightAt: t.heightAt, N: t.N, smooth: t.smooth });
@@ -123,9 +131,9 @@ export function placeVillage(grid, spec) {
     for (let i = 0; i < N; i++) slopes[j * N + i] = grid.slopeDeg(i, j);
   }
   const fan = spec.zone === 'fan';
-  const seedLimit = fan ? 15 : 6;
-  const bfsLimit = fan ? 15 : 10;
-  const lowMax = grid.min + (fan ? 10 : 0.2 * (grid.max - grid.min));
+  const seedLimit = fan ? 15 : 18;
+  const bfsLimit = fan ? 15 : 22;
+  const lowMax = grid.min + (fan ? 10 : 0.28 * (grid.max - grid.min));
   const cands = [];
   for (let j = 2; j < N - 2; j++) {
     for (let i = 2; i < N - 2; i++) {
@@ -143,42 +151,52 @@ export function placeVillage(grid, spec) {
       cands.push(k);
     }
   }
-  cands.sort((a, b) => grid.data[a] - grid.data[b] || a - b);
-  const seed = cands.length ? cands[0] : Math.floor(total / 2);
-  const seen = new Set([seed]);
-  const queue = [seed];
-  const picked = [];
-  while (queue.length && picked.length < spec.count) {
-    const k = queue.shift();
-    picked.push(k);
-    const i = k % N;
-    const j = (k / N) | 0;
-    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const ni = i + di;
-      const nj = j + dj;
-      if (ni < 0 || nj < 0 || ni >= N || nj >= N) continue;
-      const nk = nj * N + ni;
-      if (seen.has(nk) || slopes[nk] >= bfsLimit) continue;
-      seen.add(nk);
-      queue.push(nk);
-    }
-  }
-  if (picked.length < spec.count) {
-    const si = seed % N;
-    const sj = (seed / N) | 0;
-    const rest = [];
-    for (let j = 1; j < N - 1; j++) {
-      for (let i = 1; i < N - 1; i++) {
+  // 坡脚选址：优先低处、坡度 8°–15° 的坡脚缓台，避免落在无堆积的谷底平地。
+  const score = (k) => grid.data[k] + Math.abs(slopes[k] - 6) * 2.6;
+  cands.sort((a, b) => score(a) - score(b) || a - b);
+  if (!cands.length) {
+    for (let j = 2; j < N - 2; j++) {
+      for (let i = 2; i < N - 2; i++) {
         const k = j * N + i;
-        if (seen.has(k) || slopes[k] >= bfsLimit) continue;
-        rest.push({ k, d: Math.hypot(i - si, j - sj) });
+        if (slopes[k] < 28) cands.push(k);
       }
     }
-    rest.sort((a, b) => a.d - b.d || a.k - b.k);
-    for (const r of rest) {
+    cands.sort((a, b) => grid.data[a] - grid.data[b] || a - b);
+  }
+  // 泊松盘物理间距：129 网格两两 ≥7 格，257 网格两两 ≥14 格，根除屋檐黏连。
+  const minGap = N >= 200 ? 14 : 7;
+  const picked = [];
+  const coords = [];
+  const take = (gap) => {
+    const g2 = gap * gap;
+    for (const k of cands) {
       if (picked.length >= spec.count) break;
-      seen.add(r.k);
-      picked.push(r.k);
+      const i = k % N;
+      const j = (k / N) | 0;
+      let ok = true;
+      for (const c of coords) {
+        const di = c[0] - i;
+        const dj = c[1] - j;
+        if (di * di + dj * dj < g2) { ok = false; break; }
+      }
+      if (!ok) continue;
+      picked.push(k);
+      coords.push([i, j]);
+    }
+  };
+  for (const gap of [minGap, minGap * 0.82, minGap * 0.66, 3.2]) {
+    if (picked.length >= spec.count) break;
+    take(gap);
+  }
+  if (picked.length < spec.count) {
+    const used = new Set(picked);
+    for (let j = 1; j < N - 1 && picked.length < spec.count; j++) {
+      for (let i = 1; i < N - 1 && picked.length < spec.count; i++) {
+        const k = j * N + i;
+        if (used.has(k) || slopes[k] >= bfsLimit) continue;
+        used.add(k);
+        picked.push(k);
+      }
     }
   }
   return picked.map((k) => {

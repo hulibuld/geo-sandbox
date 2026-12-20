@@ -84,12 +84,60 @@ export function createHazardOverlay() {
   const dummy = new Object3D();
   let splashCursor = 0;
 
-  function updateRain(sim, dt) {
+  // 风沙流线：风力侵蚀开启时的金黄色贴地飘移粒子。
+  const DUST_MAX = 320;
+  const dustPos = new Float32Array(DUST_MAX * 6);
+  const dustX = new Float32Array(DUST_MAX);
+  const dustY = new Float32Array(DUST_MAX);
+  const dustZ = new Float32Array(DUST_MAX);
+  for (let i = 0; i < DUST_MAX; i++) {
+    dustX[i] = (rnd() * 2 - 1) * 0.95;
+    dustY[i] = rnd() * 0.6;
+    dustZ[i] = (rnd() * 2 - 1) * 0.95;
+  }
+  const dustGeo = new BufferGeometry();
+  dustGeo.setAttribute('position', new BufferAttribute(dustPos, 3));
+  const dustMat = new LineBasicMaterial({ color: 0xd8b25c, transparent: true, opacity: 0.55, depthWrite: false });
+  const dust = new LineSegments(dustGeo, dustMat);
+  dust.frustumCulled = false;
+  dust.visible = false;
+  group.add(dust);
+
+  function updateDust(sim, state, dt, terrain, q) {
+    const on = !!state.windEroding || !!state.windPlay;
+    dust.visible = on;
+    if (!on) return;
+    const rad = ((sim.weather.windDirDeg || 0) * Math.PI) / 180;
+    const dx = Math.sin(rad);
+    const dy = Math.cos(rad);
+    const sp = (0.4 + (sim.weather.windSpeed || 6) * 0.16) * dt;
+    const active = Math.min(DUST_MAX, Math.round(((q && q.dustMax) || 320) / 4));
+    for (let i = 0; i < active; i++) {
+      dustX[i] += dx * sp;
+      dustZ[i] += dy * sp;
+      if (dustX[i] > 1 || dustX[i] < -1) dustX[i] = -dustX[i];
+      if (dustZ[i] > 1 || dustZ[i] < -1) dustZ[i] = -dustZ[i];
+      const gy = terrain ? terrain.heightAtWorld(dustX[i], dustZ[i]) : 0;
+      const y = gy + 0.02 + dustY[i] * 0.12;
+      const o = i * 6;
+      dustPos[o] = dustX[i];
+      dustPos[o + 1] = y;
+      dustPos[o + 2] = -dustZ[i];
+      dustPos[o + 3] = dustX[i] + dx * 0.045;
+      dustPos[o + 4] = y + 0.006;
+      dustPos[o + 5] = -(dustZ[i] + dy * 0.045);
+    }
+    dustGeo.setDrawRange(0, active * 2);
+    dustGeo.attributes.position.needsUpdate = true;
+  }
+
+  function updateRain(sim, dt, q) {
     const running = !!sim.running;
     rain.visible = running;
     if (!running) return;
     const ratio = Math.max(0, Math.min(1, sim.rain / 100));
-    const active = Math.floor(RAIN_MAX * (0.25 + 0.75 * ratio));
+    const cap = Math.min(RAIN_MAX, (q && q.rainMax) || RAIN_MAX);
+    const active = Math.min(cap, Math.floor(cap * (0.25 + 0.75 * ratio)));
     const speed = 2.4 + 1.8 * ratio;
     for (let i = 0; i < active; i++) {
       let y = rainY[i] - speed * rainS[i] * dt;
@@ -147,9 +195,10 @@ export function createHazardOverlay() {
     tongues.instanceMatrix.needsUpdate = true;
   }
 
-  function updateSplash(sim, dt, terrain) {
+  function updateSplash(sim, dt, terrain, q) {
     let alive = 0;
-    for (let i = 0; i < SPLASH_MAX; i++) {
+    const cap = Math.min(SPLASH_MAX, (q && q.splashMax) || SPLASH_MAX);
+    for (let i = 0; i < cap; i++) {
       if (splashLife[i] <= 0) continue;
       splashLife[i] -= dt;
       const o = i * 3;
@@ -190,10 +239,13 @@ export function createHazardOverlay() {
     splashGeo.attributes.position.needsUpdate = true;
   }
 
-  function update(sim, state, dt, timeSec, terrain) {
-    updateRain(sim, dt);
-    updateTongues(sim, timeSec || 0, terrain);
-    updateSplash(sim, dt, terrain);
+  function update(sim, state, dt, timeSec, terrain, q) {
+    updateRain(sim, dt, q);
+    // 旧圆球流舌已由 DebrisFlowMesh 的 3 列拱形贴地流道带取代。
+    tongues.visible = false;
+    tongues.count = 0;
+    updateSplash(sim, dt, terrain, q);
+    updateDust(sim, state, dt, terrain, q);
   }
 
   function dispose() {
@@ -204,6 +256,8 @@ export function createHazardOverlay() {
     tongues.dispose();
     splashGeo.dispose();
     splashMat.dispose();
+    dustGeo.dispose();
+    dustMat.dispose();
   }
 
   return { group, update, dispose };

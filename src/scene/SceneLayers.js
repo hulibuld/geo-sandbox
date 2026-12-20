@@ -1,9 +1,10 @@
-// src/scene/SceneLayers.js —— 地形网格生命周期、渲染高度同步与 8 专题图层覆盖纹理填充。
+// src/scene/SceneLayers.js —— 地形网格生命周期、渲染高度同步与 9 专题图层覆盖纹理填充。
 import { createTerrainMesh, heightToY } from './TerrainMesh.js';
 import { resizeOverlayTexture } from './terrainShader.js';
 import { layoutCells } from './houseLayout.js';
 import { slopeAspect, catchmentAcc, contourStepM } from '../core/geoAnalysis.js';
 import { weatherFields as simWeatherFields } from '../core/simulation.js';
+import { getQualitySpec } from '../core/qualityConfig.js';
 
 export function createSceneLayers(scene, material) {
   let terrain = null;
@@ -15,20 +16,14 @@ export function createSceneLayers(scene, material) {
   let lastWeather = '';
   let overlayBuf = null;
   let attrSig = '';
+  let lastWire = -1;
+  let lastTheme = '';
 
-  // 真实层材质基调：每种地貌一组土色 / 岩色（不是分层设色，只区分岩土材质）。
-  const TONES = {
-    terrace: ['#8a6a4a', '#8e7c67'], alpine: ['#7c6d5a', '#8b8781'],
-    karst: ['#968f7e', '#aaa69a'], volcano: ['#5f574f', '#4f4a46'],
-    coast: ['#b3a17d', '#968f84'], plain: ['#8f7b5c', '#928a7e'],
-    dune: ['#c8b083', '#b49e79'],
-  };
-  // 丘陵梯田的物理地形含 20 m 等高台阶，渲染层用强低通把它抹成圆润缓丘。
-  const SMOOTH_PASSES = { terrace: 80 };
+  // 地貌生态基底编号（0 温带山地 / 1 喀斯特 / 2 火山 / 3 海岸平原 / 4 沙丘）。
+  const BIOME = { hill: 0, alpine: 0, terrace: 0, karst: 1, volcano: 2, coast: 3, plain: 3, dune: 4 };
+  const VEG_LANDFORM = { dune: 0.12, volcano: 0.34, alpine: 0.62, karst: 0.86, coast: 0.7, plain: 1, terrace: 1, hill: 0.95 };
+  const MOIST_LANDFORM = { dune: 0.12, volcano: 0.4, alpine: 0.62, coast: 0.85, karst: 0.8, plain: 0.95, terrace: 0.9, hill: 0.88 };
 
-  // 地表属性：植被覆盖、湿度、失稳红区与明渠着色（供着色器真实层使用）。
-  const VEG_LANDFORM = { dune: 0.12, volcano: 0.34, alpine: 0.62, karst: 0.86, coast: 0.7, plain: 1, terrace: 1 };
-  const MOIST_LANDFORM = { dune: 0.12, volcano: 0.4, alpine: 0.62, coast: 0.85, karst: 0.8, plain: 0.95, terrace: 0.9 };
   function fillAttrs(sim, terrain) {
     const N = sim.grid.N;
     const total = N * N;
@@ -40,7 +35,7 @@ export function createSceneLayers(scene, material) {
     const vf = VEG_LANDFORM[sim.landformId] == null ? 0.7 : VEG_LANDFORM[sim.landformId];
     const mf = MOIST_LANDFORM[sim.landformId] == null ? 0.75 : MOIST_LANDFORM[sim.landformId];
     const moisture = new Float32Array(total);
-    const hazard = new Float32Array(total);
+    const erode = new Float32Array(total);
     const veg = new Float32Array(total);
     const ditch = new Float32Array(total);
     const rainF = Math.max(0, Math.min(1, sim.rain / 100));
@@ -50,13 +45,12 @@ export function createSceneLayers(scene, material) {
         const rel = (grid.data[k] - grid.min) / range;
         const slope = grid.slopeDeg(i, j);
         moisture[k] = Math.max(0, Math.min(1, mf * (0.35 + 0.35 * (1 - rel) + 0.3 * rainF)));
-        const fos = sim.physics.fos[k] || 0;
-        hazard[k] = Math.max(0, Math.min(1, (1.5 - fos) / 0.8));
         veg[k] = Math.max(0, Math.min(1, sim.baseVeg * vf * (1 - Math.min(0.85, slope / 55)) + (sim.int.treeCenter[k] ? 0.45 : 0)));
         ditch[k] = sim.int.ditch[k] ? 1 : 0;
+        erode[k] = Math.max(-1, Math.min(1, (sim.erosion.shown[k] || 0) / 8));
       }
     }
-    terrain.updateAttributes({ moisture, hazard, veg, ditch });
+    terrain.updateAttributes({ moisture, veg, ditch, erode });
   }
 
   function disposeTerrain() {
@@ -106,6 +100,7 @@ export function createSceneLayers(scene, material) {
         else if (view === 5) v = (grid.data[k] - grid.min) / range;
         else if (view === 6) v = (wx.temp[k] - minT) / (maxT - minT);
         else if (view === 7) v = (wx.precip[k] - minP) / (maxP - minP);
+        else if (view === 8) v = 0.5 + Math.max(-0.5, Math.min(0.5, (sim.erosion.shown[k] || 0) / 16));
         const o = k * 4;
         overlayBuf[o] = Math.max(0, Math.min(255, Math.round(v * 255)));
         overlayBuf[o + 1] = overlayBuf[o];
@@ -125,11 +120,12 @@ export function createSceneLayers(scene, material) {
     let rebuilt = false;
     if (nextKey !== key) {
       disposeTerrain();
-      terrain = createTerrainMesh(sim.grid, material, sim.ve, { smoothPasses: SMOOTH_PASSES[sim.landformId] || 8 });
+      terrain = createTerrainMesh(sim.grid, material, sim.ve);
       scene.add(terrain.mesh);
       key = nextKey;
       lastVersion = -1;
       lastView = -1;
+      lastWire = -1;
       attrSig = '';
       rebuilt = true;
     }
@@ -145,27 +141,43 @@ export function createSceneLayers(scene, material) {
     }
     lastVersion = sim.version;
     lastVe = sim.ve;
+
+    const q = getQualitySpec(state.quality);
+    const sky = state._skyState || null;
     const u = material.uniforms;
-    const tone = TONES[sim.landformId] || TONES.alpine;
-    u.uSoil.value.set(tone[0]);
-    u.uRock.value.set(tone[1]);
     u.uMinY.value = heightToY(sim.grid.min, sim.datum, sim.ve);
     u.uMaxY.value = heightToY(sim.grid.max, sim.datum, sim.ve);
     u.uLayer.value = view;
+    u.uBiome.value = BIOME[sim.landformId] == null ? 0 : BIOME[sim.landformId];
+    u.uDetail.value = q.shaderDetail;
+    u.uSeaTemp.value = sim.weather.t0;
+    u.uSoilZ.value = sim.soilZ;
     u.uStorm.value = sim.running ? 1 : (sim.done ? 0.35 : 0);
-    u.uTime.value = nowSec;
     u.uColorblind.value = state.colorblind ? 1 : 0;
     u.uContour.value = state.showContours ? 1 : 0;
     u.uContourSpacing.value = contourStepM(sim.grid) * 2.5 / 2000 * sim.ve;
-    terrain.setWireframe(state.wireMode === 1 || state.wireMode === 2);
-    terrain.setSkirtVisible(state.showBase !== false);
-    const xray = state.wireMode === 2;
+    u.uHeightFog.value = q.heightFog ? 1 : 0;
+    if (sky) {
+      u.uValleyFogColor.value.setRGB(sky.valleyFogRgb[0], sky.valleyFogRgb[1], sky.valleyFogRgb[2]);
+      u.uValleyFogStrength.value = sky.valleyFogStrength;
+      u.uGolden.value = sky.goldenHour;
+    }
+    if (lastTheme !== state.theme) {
+      lastTheme = state.theme;
+      terrain.setWireColor(state.theme === 'night' ? '#22d3ee' : '#2b4452');
+    }
+    const wm = state.wireMode | 0;
+    const xray = wm === 2;
+    terrain.setWireframe(wm === 1 || wm === 2);
+    terrain.setSolidVisible(wm !== 1);
+    terrain.setSkirtVisible(state.showBase !== false && wm !== 1);
     if (material.transparent !== xray) {
       material.transparent = xray;
       material.depthWrite = !xray;
       material.needsUpdate = true;
     }
     u.uOpacity.value = xray ? 0.34 : 1;
+    if (lastWire !== wm) lastWire = wm;
     return { rebuilt, terrain };
   }
 

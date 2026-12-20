@@ -19,6 +19,11 @@ import MisconceptionModal from './ui/MisconceptionModal.jsx';
 import CitationsModal from './ui/CitationsModal.jsx';
 import CompareSliderOverlay from './ui/CompareSliderOverlay.jsx';
 import ResultModal from './ui/ResultModal.jsx';
+import RightToolRail from './ui/RightToolRail.jsx';
+import MapProfilePanel from './ui/MapProfilePanel.jsx';
+import TimelineBar from './ui/TimelineBar.jsx';
+import PerfAlertModal from './ui/PerfAlertModal.jsx';
+import DebrisMonitorBar from './ui/DebrisMonitorBar.jsx';
 import { dismissResult } from './store/sandboxStore.js';
 
 function isTyping(e) {
@@ -131,9 +136,13 @@ export default function App() {
         <SceneLabelsOverlay />
         <CompareSliderOverlay />
         <LectureBar />
+        <TimelineBar />
+        <DebrisMonitorBar />
       </div>
       <TopHud />
+      <RightToolRail />
       <BottomDock />
+      <FloatingWindow id="mapprofile"><MapProfilePanel /></FloatingWindow>
       <FloatingWindow id="contour2d"><ContourMapWindow /></FloatingWindow>
       <FloatingWindow id="profile"><ProfileWindow /></FloatingWindow>
       <FloatingWindow id="threshold"><ThresholdWindow /></FloatingWindow>
@@ -143,6 +152,7 @@ export default function App() {
       <MisconceptionModal />
       <CitationsModal />
       <ResultModal />
+      <PerfAlertModal />
     </div>
   );
 }

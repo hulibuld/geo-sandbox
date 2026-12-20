@@ -6,12 +6,13 @@ import {
 } from 'three';
 import { heightToY } from './TerrainMesh.js';
 import { layoutCells } from './houseLayout.js';
+import { createAmbientTrees } from './ambientTrees.js';
 
 const MAX_HOUSES = 28;
 const MAX_TREES = 420;
 const MAX_DITCH = 280;
 const MAX_WALL = 220;
-const ROOF_OK = new Color('#b23a2a');
+const ROOF_OK = new Color('#b84228');
 const ROOF_BAD = new Color('#3b2a25');
 const LEAF_A = new Color('#2f6b2c');
 const LEAF_B = new Color('#4f8a36');
@@ -32,7 +33,7 @@ export function createPropsLayer(scene) {
   const group = new Group();
   scene.add(group);
   const dummy = new Object3D();
-  const whiteMat = new MeshStandardMaterial({ color: '#f0eadc', roughness: 0.92 });
+  const whiteMat = new MeshStandardMaterial({ color: '#f7f4ec', roughness: 0.92 });
   const roofMat = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.78 });
   const stoneMat = new MeshStandardMaterial({ color: '#8d8579', roughness: 0.95 });
   const ghostMat = new MeshBasicMaterial({ color: '#5b7c99', transparent: true, opacity: 0.3, depthWrite: false });
@@ -47,21 +48,38 @@ export function createPropsLayer(scene) {
   const roofGeo = new BoxGeometry(0.088, 0.036, 0.07); roofGeo.translate(0, 0.062, 0);
   const baseGeo = new BoxGeometry(0.078, 0.062, 0.062); baseGeo.translate(0, -0.016, 0);
   const ghostGeo = new BoxGeometry(0.078, 0.072, 0.062); ghostGeo.translate(0, 0.036, 0);
+  const winGeo = new BoxGeometry(0.05, 0.014, 0.006); winGeo.translate(0, 0.026, 0.029);
+  const ridgeGeo = new BoxGeometry(0.092, 0.009, 0.014); ridgeGeo.translate(0, 0.083, 0);
+  const chimneyGeo = new BoxGeometry(0.012, 0.032, 0.012); chimneyGeo.translate(0.024, 0.086, 0);
+  const windowMat = new MeshBasicMaterial({ color: '#ffc864', transparent: true, opacity: 0 });
   const walls = inst(wallGeo, whiteMat, MAX_HOUSES);
   const roofs = inst(roofGeo, roofMat, MAX_HOUSES);
   const bases = inst(baseGeo, stoneMat, MAX_HOUSES);
   const ghosts = inst(ghostGeo, ghostMat, MAX_HOUSES);
-  group.add(walls, roofs, bases, ghosts);
+  const windows = inst(winGeo, windowMat, MAX_HOUSES);
+  const ridges = inst(ridgeGeo, stoneMat, MAX_HOUSES);
+  const chimneys = inst(chimneyGeo, stoneMat, MAX_HOUSES);
+  walls.castShadow = true;
+  roofs.castShadow = true;
+  windows.visible = false;
+  group.add(walls, roofs, bases, ghosts, windows, ridges, chimneys);
 
   const trunkGeo = new CylinderGeometry(0.008, 0.012, 0.05, 6); trunkGeo.translate(0, 0.025, 0);
   const c1Geo = new ConeGeometry(0.05, 0.085, 8); c1Geo.translate(0, 0.085, 0);
   const c2Geo = new ConeGeometry(0.038, 0.07, 8); c2Geo.translate(0, 0.132, 0);
   const c3Geo = new ConeGeometry(0.026, 0.056, 8); c3Geo.translate(0, 0.172, 0);
+  const c4Geo = new ConeGeometry(0.016, 0.042, 8); c4Geo.translate(0, 0.202, 0);
   const trunks = inst(trunkGeo, trunkMat, MAX_TREES);
   const c1 = inst(c1Geo, leafMat, MAX_TREES);
   const c2 = inst(c2Geo, leafMat, MAX_TREES);
   const c3 = inst(c3Geo, leafMat, MAX_TREES);
-  group.add(trunks, c1, c2, c3);
+  const c4 = inst(c4Geo, leafMat, MAX_TREES);
+  trunks.castShadow = true;
+  c1.castShadow = true;
+  c2.castShadow = true;
+  group.add(trunks, c1, c2, c3, c4);
+
+  const ambient = createAmbientTrees(group, leafMat, trunkMat);
 
   const dBaseGeo = new BoxGeometry(0.046, 0.01, 0.052); dBaseGeo.translate(0, 0.005, 0);
   const dWallAGeo = new BoxGeometry(0.046, 0.02, 0.008); dWallAGeo.translate(0, 0.016, 0.022);
@@ -128,12 +146,23 @@ export function createPropsLayer(scene) {
     }
   }
 
-  // update：仅在仿真版本、垂直夸大或民居状态变化时重算实例矩阵。
-  function update(sim, state, nowSec, terrain) {
+  // update：仅在仿真版本、垂直夸大、民居状态或画质档位变化时重算实例矩阵。
+  function update(sim, state, nowSec, terrain, sky, q) {
+    const qq = q || { houseDetail: 0, treeTiers: 2, ambientTreeCap: 160 };
     const dmg = sim.houses.map((h) => (h.damaged ? 1 : 0) + (h.relocated ? 2 : 0)).join('');
-    const nextSig = `${sim.version}|${sim.ve}|${sim.grid.N}|${dmg}|${state.showBase}`;
-    if (nextSig === sig) return;
+    const nextSig = `${sim.version}|${sim.ve}|${sim.grid.N}|${dmg}|${state.showBase}|${qq.houseDetail}|${qq.treeTiers}|${qq.ambientTreeCap}|${sim.baseVeg}`;
+    if (nextSig === sig) {
+      const lights = sky ? sky.villageLights : 0;
+      windowMat.opacity = lights;
+      windows.visible = lights > 0.02;
+      return;
+    }
     sig = nextSig;
+    const lights = sky ? sky.villageLights : 0;
+    windowMat.opacity = lights;
+    windows.visible = lights > 0.02;
+    const ultraHouse = qq.houseDetail === 1;
+    const ultraTree = qq.treeTiers >= 4;
     const grid = sim.grid;
     const N = grid.N;
     const cellY = (k) => (terrain ? terrain.heightAtCell(k) : heightToY(grid.data[k], sim.datum, sim.ve));
@@ -160,6 +189,11 @@ export function createPropsLayer(scene) {
       dummy.updateMatrix();
       walls.setMatrixAt(hi, dummy.matrix);
       bases.setMatrixAt(hi, dummy.matrix);
+      windows.setMatrixAt(hi, dummy.matrix);
+      if (ultraHouse) {
+        ridges.setMatrixAt(hi, dummy.matrix);
+        chimneys.setMatrixAt(hi, dummy.matrix);
+      }
       if (h.damaged) {
         dummy.position.set(vp.vx + 0.006, y + 0.004, -vp.vy + 0.004);
         dummy.rotation.set(0.16, dummy.rotation.y, 0.22);
@@ -182,10 +216,16 @@ export function createPropsLayer(scene) {
     roofs.count = hi;
     bases.count = hi;
     ghosts.count = gi;
+    windows.count = hi;
+    ridges.count = ultraHouse ? hi : 0;
+    chimneys.count = ultraHouse ? hi : 0;
     walls.instanceMatrix.needsUpdate = true;
     roofs.instanceMatrix.needsUpdate = true;
     bases.instanceMatrix.needsUpdate = true;
     ghosts.instanceMatrix.needsUpdate = true;
+    windows.instanceMatrix.needsUpdate = true;
+    ridges.instanceMatrix.needsUpdate = true;
+    chimneys.instanceMatrix.needsUpdate = true;
     if (roofs.instanceColor) roofs.instanceColor.needsUpdate = true;
 
     let ti = 0;
@@ -204,24 +244,32 @@ export function createPropsLayer(scene) {
       trunks.setMatrixAt(ti, dummy.matrix);
       c1.setMatrixAt(ti, dummy.matrix);
       c2.setMatrixAt(ti, dummy.matrix);
-      c3.setMatrixAt(ti, dummy.matrix);
+      if (ultraTree) {
+        c3.setMatrixAt(ti, dummy.matrix);
+        c4.setMatrixAt(ti, dummy.matrix);
+      }
       const col = h1 < 0.34 ? LEAF_A : h1 < 0.68 ? LEAF_B : LEAF_C;
       c1.setColorAt(ti, col);
       c2.setColorAt(ti, col);
-      c3.setColorAt(ti, col);
+      if (ultraTree) { c3.setColorAt(ti, col); c4.setColorAt(ti, col); }
       ti++;
     }
     trunks.count = ti;
     c1.count = ti;
     c2.count = ti;
-    c3.count = ti;
+    c3.count = ultraTree ? ti : 0;
+    c4.count = ultraTree ? ti : 0;
     trunks.instanceMatrix.needsUpdate = true;
     c1.instanceMatrix.needsUpdate = true;
     c2.instanceMatrix.needsUpdate = true;
     c3.instanceMatrix.needsUpdate = true;
+    c4.instanceMatrix.needsUpdate = true;
     if (c1.instanceColor) c1.instanceColor.needsUpdate = true;
     if (c2.instanceColor) c2.instanceColor.needsUpdate = true;
     if (c3.instanceColor) c3.instanceColor.needsUpdate = true;
+    if (c4.instanceColor) c4.instanceColor.needsUpdate = true;
+
+    ambient.update(sim, cellY, terrain, N, qq);
 
     let di = 0;
     for (let k = 0; k < sim.int.ditch.length && di < MAX_DITCH; k++) {
@@ -274,6 +322,7 @@ export function createPropsLayer(scene) {
 
   function dispose() {
     scene.remove(group);
+    ambient.dispose();
     for (const m of [walls, roofs, bases, ghosts, trunks, c1, c2, c3, dBase, dWallA, dWallB, dWater, wBody, wCap, wButt]) {
       m.geometry.dispose();
     }

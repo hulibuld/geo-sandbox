@@ -47,6 +47,24 @@ export function diagnoseDebris(sim) {
   return out;
 }
 
+// buildChiefDiagnosis：失败复盘首选诊断——定位受损最重的一户并给出成因。
+export function buildChiefDiagnosis(sim, result) {
+  if (!sim || !result) return null;
+  if (result.goalPass === false) {
+    const bad = sim.houses.map((h, idx) => ({ h, idx })).filter((o) => o.h.damaged);
+    if (bad.length) {
+      bad.sort((a, b) => (b.h.damageMetric || 0) - (a.h.damageMetric || 0));
+      const worst = bad[0];
+      const cause = worst.h.damageCause || 'slide';
+      return {
+        key: cause === 'debris' ? 'diag.debris' : cause === 'flood' ? 'diag.flood' : 'diag.slide',
+        n: worst.idx + 1, x: worst.h.x, y: worst.h.y, cause, metric: worst.h.damageMetric || 0,
+      };
+    }
+  }
+  return { key: 'diag.pass', x: null, y: null };
+}
+
 export function baselineKey(sim) {
   return [sim.scenario.id, sim.landformId, sim.seed, sim.rain, sim.soil, sim.soilZ,
     sim.baseVeg, sim.duneKind || 'barchan'].join('|');

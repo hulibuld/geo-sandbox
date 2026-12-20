@@ -6,8 +6,12 @@ import * as store from '../store/sandboxStore.js';
 import {
   setViewMode, setOverlayOption, setWeather, setSunHour, setSoil, setSoilZ, setBaseVeg, setVE,
 } from '../store/geoActions.js';
+import { setShowFps } from '../store/viewActions.js';
+import {
+  stepErosion, toggleErosionPlay, resetErosion, stepWind, toggleWindPlay, resetWind,
+} from '../store/erosionActions.js';
 
-const VIEWS = ['real', 'fos', 'slope', 'aspect', 'flow', 'elev', 'temp', 'precip'];
+const VIEWS = ['real', 'fos', 'slope', 'aspect', 'flow', 'elev', 'temp', 'precip', 'erode'];
 const TOGGLES = [
   ['showContours', 'view.contours'], ['showHachure', 'view.hachure'], ['showKmGrid', 'view.kmGrid'],
   ['showBase', 'view.base'], ['showWind', 'view.windArrows'], ['showParts', 'view.parts'],
@@ -58,13 +62,34 @@ export default function InspectorWindow() {
           <button type="button" class={`seg${s.wireMode === 1 ? ' is-on' : ''}`} onClick={() => setOverlayOption('wireMode', 1)}>{t('view.wire')}</button>
           <button type="button" class={`seg${s.wireMode === 2 ? ' is-on' : ''}`} onClick={() => setOverlayOption('wireMode', 2)}>{t('view.xray')}</button>
         </div>
+        <label class="chk">
+          <input type="checkbox" checked={!!s.showFps} onChange={(e) => setShowFps(e.target.checked)} />
+          {t('inspector.showFps')}
+        </label>
+      </section>
+      <section>
+        <h4>{t('erosion.title')}</h4>
+        <div class="seg-row">
+          <button type="button" class={`seg${s.erodingPlay ? ' is-on' : ''}`} onClick={toggleErosionPlay}>
+            {t('erosion.flow')} · {s.erodingPlay ? t('erosion.pause') : t('erosion.play')}
+          </button>
+          <button type="button" class="seg" onClick={stepErosion}>{t('erosion.step')}</button>
+          <button type="button" class="seg" onClick={resetErosion}>{t('erosion.reset')}</button>
+        </div>
+        <div class="seg-row">
+          <button type="button" class={`seg${s.windPlay ? ' is-on' : ''}`} onClick={toggleWindPlay}>
+            {t('erosion.wind')} · {s.windPlay ? t('erosion.pause') : t('erosion.play')}
+          </button>
+          <button type="button" class="seg" onClick={stepWind}>{t('erosion.step')}</button>
+          <button type="button" class="seg" onClick={resetWind}>{t('erosion.reset')}</button>
+        </div>
       </section>
       <section>
         <h4>{t('inspector.weather')}</h4>
         <Slider label={t('weather.windDir', { n: '' })} value={Math.round(s.windDirDeg)} min={0} max={360} step={5} unit="°" onChange={(v) => lab && setWeather({ windDirDeg: v })} />
         <Slider label={t('weather.windSpeed', { n: '' })} value={Math.round(s.windSpeed)} min={0} max={20} step={1} unit=" m/s" onChange={(v) => lab && setWeather({ windSpeed: v })} />
         <Slider label={t('weather.t0', { n: '' })} value={Math.round(s.seaTemp)} min={0} max={38} step={1} unit=" ℃" onChange={(v) => lab && setWeather({ t0: v })} />
-        <Slider label="☀" value={Math.round(s.sunHour)} min={5} max={20} step={1} unit=" h" onChange={setSunHour} />
+        <Slider label="☀" value={Math.round(s.sunHour)} min={0} max={23} step={1} unit=" h" onChange={setSunHour} />
         <div class="kv"><span>{t('weather.summitTemp', { v: ws.summitTemp.toFixed(1) })}</span></div>
         <div class="kv"><span>{t('weather.windward', { v: ws.meanPrecipWindward.toFixed(0) })}</span></div>
         <div class="kv"><span>{t('weather.leeward', { v: ws.meanPrecipLeeward.toFixed(0) })}</span></div>

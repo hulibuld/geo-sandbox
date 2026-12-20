@@ -1,5 +1,5 @@
 // src/core/geoAnalysis.js —— 坡度/坡向/流域集水区/气温/降水/焚风/两点测距/钻孔柱状/阈值聚合。
-import { d8Flow, sampleLine } from './physics/core.js';
+import { d8Flow, sampleLine, contourSegments } from './physics/core.js';
 import { weatherStats, summitTemp } from './physics/weather.core.js';
 import { poreRatio, rootCohesion, soilPhiDeg, FOS_STABLE } from './physics/fos.core.js';
 import {
@@ -34,6 +34,36 @@ export function contourStepM(grid) {
   const range = grid.max - grid.min;
   for (const s of CONTOUR_STEPS) if (range / s <= 18) return s;
   return CONTOUR_STEPS[CONTOUR_STEPS.length - 1];
+}
+
+// slopeTickSegments：主要等高线（每 5 条）上的 3D 示坡线，终点高程严格低于起点高程。
+export function slopeTickSegments(grid, stepM) {
+  const step = stepM || contourStepM(grid);
+  const len = Math.max(0.008, (2 / (grid.N - 1)) * 0.9);
+  const out = [];
+  for (let li = Math.ceil((grid.min + 1e-6) / step); li <= Math.floor((grid.max - 1e-6) / step); li++) {
+    if (li % 5 !== 0) continue;
+    const level = li * step;
+    const segs = contourSegments(grid, level);
+    for (let q = 0; q < segs.length; q += 16) {
+      const mx = (segs[q] + segs[q + 2]) / 2;
+      const my = (segs[q + 1] + segs[q + 3]) / 2;
+      const eps = 0.012;
+      const gx = (grid.sample(mx + eps, my) - grid.sample(mx - eps, my)) / (2 * eps);
+      const gy = (grid.sample(mx, my + eps) - grid.sample(mx, my - eps)) / (2 * eps);
+      const gl = Math.hypot(gx, gy);
+      if (gl < 1e-7) continue;
+      const dx = -gx / gl;
+      const dy = -gy / gl;
+      const x2 = mx + dx * len;
+      const y2 = my + dy * len;
+      const h1 = grid.sample(mx, my);
+      const h2 = grid.sample(x2, y2);
+      if (!(h2 < h1)) continue;
+      out.push({ x1: mx, y1: my, x2, y2, h1, h2 });
+    }
+  }
+  return out;
 }
 
 export function catchmentAcc(grid) {

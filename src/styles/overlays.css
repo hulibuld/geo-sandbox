@@ -101,3 +101,14 @@
   .misc-grid { grid-template-columns: 1fr; }
   .result-kpis { grid-template-columns: 1fr; }
 }
+
+/* V6：失败复盘首选诊断、A/B 徽标拖动与相机移动时图注隐藏 */
+.result-diag {
+  border: 1px solid var(--line); border-left: 3px solid var(--red); background: var(--panel-2);
+  padding: 8px 10px; border-radius: var(--radius); display: flex; flex-direction: column; gap: 6px;
+}
+.result-diag h3 { font-size: 12px; color: var(--red); }
+.result-diag p { font-size: 12px; line-height: 1.55; color: var(--ink); }
+.result-diag .btn { align-self: flex-start; }
+.label-layer.is-moving .scene-tag { opacity: 0; pointer-events: none; }
+.scene-tag.is-drag { pointer-events: auto; cursor: grab; }

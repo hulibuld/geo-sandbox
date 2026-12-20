@@ -2,10 +2,10 @@
 import { useEffect } from 'preact/hooks';
 import { useStore } from '../store/hooks.js';
 import { scenarioById } from '../core/scenarios.js';
-import { gradeResult } from '../core/assessment.js';
+import { gradeResult, buildChiefDiagnosis } from '../core/assessment.js';
 import { t } from '../i18n/index.js';
-import { dismissResult, resetScene } from '../store/sandboxStore.js';
-import { exportHtml, exportPng, setCompareOpen } from '../store/geoActions.js';
+import { dismissResult, resetScene, keepAndRetry, getSim } from '../store/sandboxStore.js';
+import { exportHtml, exportPng, setCompareOpen, focusAt } from '../store/geoActions.js';
 
 export default function ResultModal() {
   const s = useStore();
@@ -21,6 +21,7 @@ export default function ResultModal() {
   const grade = gradeResult(res, res.budgetLeft, res.budgetMax);
   const works = res.works || { forest: 0, ditch: 0, wall: 0 };
   const rows = (res.houses || []).filter((h) => h.damaged || h.relocated);
+  const diag = buildChiefDiagnosis(getSim(), res);
   return (
     <div class="modal-mask" role="dialog" aria-modal="true" aria-label={t('result.title')} onClick={(e) => { if (e.target === e.currentTarget) dismissResult(); }}>
       <div class="modal-card modal-result">
@@ -51,6 +52,17 @@ export default function ResultModal() {
             : t('result.baselinePending')}
         </p>
         <p class="result-conclusion">{t(sc.conclusionKey)}</p>
+        {diag && (
+          <div class="result-diag">
+            <h3>{t('diag.title')}</h3>
+            <p>{t(diag.key, { n: diag.n || 0, m: Number(diag.metric || 0).toFixed(2) })}</p>
+            {diag.x != null && (
+              <button type="button" class="btn btn-primary" onClick={() => { dismissResult(); focusAt(diag.x, diag.y); }}>
+                {t('diag.locate')}
+              </button>
+            )}
+          </div>
+        )}
         {rows.length > 0 && (
           <div class="result-houses">
             <h3>{t('result.houses')}</h3>
@@ -79,6 +91,7 @@ export default function ResultModal() {
           <button type="button" class="btn" onClick={() => { dismissResult(); setCompareOpen(true); }}>{t('result.compare')}</button>
           <button type="button" class="btn" onClick={() => exportPng()}>{t('result.exportPng')}</button>
           <button type="button" class="btn" onClick={() => exportHtml()}>{t('result.exportHtml')}</button>
+          <button type="button" class="btn" onClick={() => keepAndRetry()}>{t('result.keepRetry')}</button>
           <button type="button" class="btn btn-primary" onClick={() => { dismissResult(); resetScene(); }}>{t('result.again')}</button>
         </footer>
       </div>

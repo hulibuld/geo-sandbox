@@ -11,7 +11,7 @@ export default function FloatingWindow({ id, children }) {
   const def = WINDOW_DEFS[id];
   return (
     <aside
-      class="side-panel"
+      class={`side-panel${id === 'mapprofile' ? ' is-mapprofile' : ''}`}
       data-panel={id}
       style={{ width: `${def.w}px` }}
       role="dialog"

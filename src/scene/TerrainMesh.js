@@ -3,7 +3,8 @@ import {
   BufferGeometry,
   BufferAttribute,
   Mesh,
-  MeshBasicMaterial,
+  LineSegments,
+  LineBasicMaterial,
   ShadowMaterial,
   DoubleSide,
 } from 'three';
@@ -28,9 +29,9 @@ export function createTerrainMesh(grid, material, initVE = 1.0, opts = {}) {
   const positions = new Float32Array(total * 3);
   const normals = new Float32Array(total * 3);
   const aMoisture = new Float32Array(total);
-  const aHazard = new Float32Array(total);
+  const aErode = new Float32Array(total);
+  const aRealH = new Float32Array(total);
   const aVeg = new Float32Array(total);
-  const aOverlay = new Float32Array(total);
   const aDitch = new Float32Array(total);
   aVeg.fill(-1, topCount);
   const topIndexCount = 6 * (R - 1) * (R - 1);
@@ -110,13 +111,15 @@ export function createTerrainMesh(grid, material, initVE = 1.0, opts = {}) {
   geometry.setAttribute('position', new BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new BufferAttribute(normals, 3));
   geometry.setAttribute('aMoisture', new BufferAttribute(aMoisture, 1));
-  geometry.setAttribute('aHazard', new BufferAttribute(aHazard, 1));
+  geometry.setAttribute('aErode', new BufferAttribute(aErode, 1));
+  geometry.setAttribute('aRealH', new BufferAttribute(aRealH, 1));
   geometry.setAttribute('aVeg', new BufferAttribute(aVeg, 1));
-  geometry.setAttribute('aOverlay', new BufferAttribute(aOverlay, 1));
   geometry.setAttribute('aDitch', new BufferAttribute(aDitch, 1));
   geometry.setIndex(new BufferAttribute(indices, 1));
   const mesh = new Mesh(geometry, material);
   mesh.frustumCulled = false;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
   const shadowMat = new ShadowMaterial({ opacity: 0.26, side: DoubleSide });
   shadowMat.polygonOffset = true;
   shadowMat.polygonOffsetFactor = -1;
@@ -126,41 +129,37 @@ export function createTerrainMesh(grid, material, initVE = 1.0, opts = {}) {
   shadow.frustumCulled = false;
   mesh.add(shadow);
 
-  // 线框：按逻辑栅格 N 单独建线，避免细分后网格线过密。
-  const wirePositions = new Float32Array(N * N * 3);
-  const wireIndices = new Uint32Array(6 * (N - 1) * (N - 1));
-  let widx = 0;
-  for (let j = 0; j < N - 1; j++) {
-    for (let i = 0; i < N - 1; i++) {
-      const a = j * N + i;
-      const b = a + 1;
-      const c = a + N;
-      const d = c + 1;
-      wireIndices[widx++] = a; wireIndices[widx++] = c; wireIndices[widx++] = b;
-      wireIndices[widx++] = b; wireIndices[widx++] = c; wireIndices[widx++] = d;
-    }
+  // 稀疏清晰经纬线框：步长 4 格，只建网格线，不糊成黑团。
+  const W_STEP = 4;
+  const wireSegs = [];
+  for (let j = 0; j < N; j += W_STEP) {
+    for (let i = 0; i < N - 1; i++) wireSegs.push(j * N + i, j * N + i + 1);
   }
+  for (let i = 0; i < N; i += W_STEP) {
+    for (let j = 0; j < N - 1; j++) wireSegs.push(j * N + i, (j + 1) * N + i);
+  }
+  const wirePositions = new Float32Array(wireSegs.length * 3);
   const wireGeo = new BufferGeometry();
   wireGeo.setAttribute('position', new BufferAttribute(wirePositions, 3));
-  wireGeo.setIndex(new BufferAttribute(wireIndices, 1));
-  const wireMat = new MeshBasicMaterial({
-    color: 0x1b232b, wireframe: true, transparent: true, opacity: 0.32, depthWrite: false,
+  const wireMat = new LineBasicMaterial({
+    color: 0x2b4452, transparent: true, opacity: 0.55, depthWrite: false,
   });
-  const wire = new Mesh(wireGeo, wireMat);
+  const wire = new LineSegments(wireGeo, wireMat);
   wire.frustumCulled = false;
   wire.visible = false;
   wire.renderOrder = 2;
   mesh.add(wire);
 
   function fillWire() {
-    for (let j = 0; j < N; j++) {
-      for (let i = 0; i < N; i++) {
-        const k = j * N + i;
-        const w = k * 3;
-        wirePositions[w] = -XZ_HALF + i * (2 / (N - 1));
-        wirePositions[w + 1] = heightToY(smoothBuf[k], datum, ve);
-        wirePositions[w + 2] = -(-XZ_HALF + j * (2 / (N - 1)));
-      }
+    const stepW = 2 / (N - 1);
+    for (let s = 0; s < wireSegs.length; s++) {
+      const k = wireSegs[s];
+      const i = k % N;
+      const j = (k / N) | 0;
+      const w = s * 3;
+      wirePositions[w] = -XZ_HALF + i * stepW;
+      wirePositions[w + 1] = heightToY(smoothBuf[k], datum, ve);
+      wirePositions[w + 2] = -(-XZ_HALF + j * stepW);
     }
     wireGeo.attributes.position.needsUpdate = true;
   }
@@ -211,7 +210,9 @@ export function createTerrainMesh(grid, material, initVE = 1.0, opts = {}) {
     buildRenderHeights(data, protect);
     refreshTopHeights();
     refreshSkirtHeights();
+    resampleTo(data, aRealH);
     geometry.attributes.position.needsUpdate = true;
+    geometry.attributes.aRealH.needsUpdate = true;
     refreshNormals();
     fillWire();
   }
@@ -239,17 +240,21 @@ export function createTerrainMesh(grid, material, initVE = 1.0, opts = {}) {
   }
   function updateHeights(data, nextVE, protect) { refreshGridHeights(data, nextVE, protect); }
   function updateAttributes(attrs) {
-    const { moisture, hazard, veg, overlay, ditch } = attrs;
+    const { moisture, veg, erode, ditch } = attrs;
     if (moisture) resampleTo(moisture, aMoisture);
-    if (hazard) resampleTo(hazard, aHazard);
     if (veg) resampleTo(veg, aVeg);
-    if (overlay) resampleTo(overlay, aOverlay);
+    if (erode) resampleTo(erode, aErode);
     if (ditch) resampleTo(ditch, aDitch);
-    for (const key of ['aMoisture', 'aHazard', 'aVeg', 'aOverlay', 'aDitch']) {
+    for (const key of ['aMoisture', 'aVeg', 'aErode', 'aDitch']) {
       geometry.attributes[key].needsUpdate = true;
     }
   }
   function setWireframe(on) { wire.visible = !!on; }
+  function setWireColor(hex) { wireMat.color.set(hex); }
+  function setSolidVisible(on) {
+    material.visible = !!on;
+    shadow.visible = !!on;
+  }
   function setSkirtVisible(on) {
     geometry.setDrawRange(0, on ? Infinity : topIndexCount);
   }
@@ -296,6 +301,7 @@ export function createTerrainMesh(grid, material, initVE = 1.0, opts = {}) {
   refreshGridHeights(grid.data, ve);
   return {
     mesh, geometry, N, R, datum, updateHeights, updateAttributes,
-    setWireframe, setSkirtVisible, normalAt, heightAtCell, heightAtWorld, cellOfPoint, dispose,
+    setWireframe, setWireColor, setSolidVisible, setSkirtVisible,
+    normalAt, heightAtCell, heightAtWorld, cellOfPoint, dispose,
   };
 }

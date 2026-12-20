@@ -1,7 +1,7 @@
 // src/store/sandboxStore.js —— 核心状态树、撤销栈、暴雨主循环、搬迁与侵蚀运行控制。
-import { scenarioById, RAIN_MIN, RAIN_MAX, isPartPreset } from '../core/scenarios.js';
+import { scenarioById, RAIN_MIN, RAIN_MAX, isPartPreset, DEFAULT_SCENARIO_ID } from '../core/scenarios.js';
 import {
-  createSimulation, resetSim, setRain as simSetRain, paint as simPaint, applySculptAt,
+  createSimulation, resetSim, refresh, setRain as simSetRain, paint as simPaint, applySculptAt,
   rebuildSculptGrid, snapshot, restore, startStorm, pauseStorm, step, readouts as simReadouts,
   TICKS_PER_SEC, runErosionStep, advanceErosionAnim, switchLandform,
 } from '../core/simulation.js';
@@ -28,25 +28,49 @@ let lastBaselineKey = '';
 let erodeRaf = 0;
 
 const state = {
-  scenarioId: 'zhejiang_hill', mode: 'defense', theme: 'atlas', landformId: 'alpine',
+  scenarioId: DEFAULT_SCENARIO_ID, mode: 'defense', theme: 'atlas', landformId: 'alpine',
   partId: '', duneKind: 'barchan', singlePeak: true, seed: 0, ve: 1, gridN: 129,
-  soil: 'loam', soilZ: 2, baseVeg: 1, windDirDeg: 45, windSpeed: 6, seaTemp: 20, sunHour: 12,
+  soil: 'loam', soilZ: 2, baseVeg: 1, windDirDeg: 45, windSpeed: 6, seaTemp: 20, sunHour: 8,
   rain: 85, budget: 100, budgetMax: 100, running: false, done: false, eroding: false,
+  quality: 'normal', liveFps: 60, showFps: false, perfAlertOpen: false, perfAlertDismissed: false,
+  cameraMoving: false, profilePanelOpen: false, erodingPlay: false, windEroding: false, windPlay: false,
   brush: null, sculptRadius: 1, viewMode: 0, wireMode: 0,
   showContours: false, showHachure: true, showKmGrid: true, showBase: true, showWind: false,
-  showParts: false, colorblind: false,
-  profileOpen: false, profilePick: null, profile: { a: [-0.72, 0.42], b: [-0.08, -0.42] },
-  profileMode: 'abs', contourOpt: { hachure: true, stream: true },
+  showParts: false, colorblind: false, profileOpen: false, profilePick: null,
+  profile: { a: [-0.72, 0.42], b: [-0.08, -0.42] }, profileMode: 'abs',
+  contourOpt: { hachure: true, stream: true },
   measureMode: false, measureA: null, measureB: null, borehole: null, boreholePick: false,
   relocStage: 'idle', relocHouses: [], relocPreview: null,
   lectureOpen: false, lectureStep: 0, modal: null, exportOpen: false,
   result: null, baseline: null, diagnosis: null, badges: [], badgeCount: 0, newBadges: [],
   hint: null, hintVars: null, progress: 0, remainingSec: 0, readouts: null,
   houses: [], houseCounts: { total: 0, origSafe: 0, relocated: 0, damaged: 0 }, hoverHouse: null,
-  undoDepth: 0, version: 0, locale: 'zh-CN', camSeq: 0,
+  undoDepth: 0, version: 0, locale: 'zh-CN', camSeq: 0, focus: null,
   compareOpen: false, beforeShot: null, afterShot: null, plans: { A: null, B: null },
-  camPreset: 'persp', autoOrbit: false,
+  camPreset: 'persp', autoOrbit: false, muted: false,
 };
+
+// keepAndRetry：清除暴雨演进态与受损标记，完整保留已建工程、搬迁新址与剩余预算。
+export function keepAndRetry() {
+  if (!sim) return;
+  resetTransient();
+  refresh(sim);
+  Object.assign(state, { result: null, newBadges: [], brush: null });
+  syncSim();
+  notify();
+}
+export function resetTransient() {
+  loop.stop();
+  stopErosionAnim();
+  stroke = null;
+  undoStack = [];
+  Object.assign(state, {
+    result: null, newBadges: [], relocStage: 'idle', relocHouses: [], relocPreview: null,
+    eroding: false, beforeShot: null, afterShot: null,
+  });
+  setHint(null);
+  syncRainSound(0);
+}
 
 export function notify() { for (const fn of listeners) fn(state); }
 export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
@@ -56,9 +80,7 @@ export function setHint(key, vars) {
   if (hintTimer) { clearTimeout(hintTimer); hintTimer = 0; }
   state.hint = key;
   state.hintVars = vars || null;
-  if (key && typeof setTimeout === 'function') {
-    hintTimer = setTimeout(() => { hintTimer = 0; state.hint = null; state.hintVars = null; notify(); }, HINT_MS);
-  }
+  if (key && typeof setTimeout === 'function') hintTimer = setTimeout(() => { hintTimer = 0; state.hint = null; state.hintVars = null; notify(); }, HINT_MS);
 }
 
 export function syncSim() {
@@ -112,33 +134,14 @@ const loop = createSimLoop({
 
 export function initStore() {
   if (sim) return state;
-  sim = createSimulation(scenarioById('zhejiang_hill'));
+  sim = createSimulation(scenarioById(DEFAULT_SCENARIO_ID));
   state.locale = getLocale();
   state.theme = initTheme();
   const hashSnap = typeof location !== 'undefined' ? readHashSnapshot(location.hash) : null;
-  if (hashSnap && applySnapshot(sim, hashSnap)) {
-    if (hashSnap.a) state.profile = { a: hashSnap.a, b: hashSnap.b || state.profile.b };
-  }
+  if (hashSnap && applySnapshot(sim, hashSnap) && hashSnap.a) state.profile = { a: hashSnap.a, b: hashSnap.b || state.profile.b };
   markLandformVisited(sim.landformId);
   syncSim();
   return state;
-}
-
-export function resetTransient() {
-  loop.stop();
-  stopErosionAnim();
-  stroke = null;
-  undoStack = [];
-  state.result = null;
-  state.newBadges = [];
-  state.relocStage = 'idle';
-  state.relocHouses = [];
-  state.relocPreview = null;
-  state.eroding = false;
-  state.beforeShot = null;
-  state.afterShot = null;
-  setHint(null);
-  syncRainSound(0);
 }
 
 export function selectScenario(id) {
