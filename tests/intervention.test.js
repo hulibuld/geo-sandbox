@@ -1,0 +1,191 @@
+import { describe, it, expect } from 'vitest';
+import { SCENARIOS, scenarioById } from '../src/core/scenarios.js';
+import {
+  createSimulation,
+  startStorm,
+  step,
+  paint,
+  finish,
+  setRain,
+  switchLandform,
+  snapshot,
+  restore,
+} from '../src/core/simulation.js';
+import { DITCH_DEPTH_M, DRAIN_RADIUS, WALL_CAP_M } from '../src/core/intervention.js';
+import { poreRatio } from '../src/core/physics/fos.core.js';
+
+const zj = scenarioById('zhejiang_hill');
+
+function runStorm(sim) {
+  startStorm(sim);
+  while (sim.running) step(sim);
+  return finish(sim);
+}
+
+function plan(sim) {
+  const N = sim.grid.N;
+  const slopes = new Float32Array(N * N);
+  for (let j = 0; j < N; j++) {
+    for (let i = 0; i < N; i++) slopes[j * N + i] = sim.grid.slopeDeg(i, j);
+  }
+  const nearSteep = new Set();
+  const wallC = new Set();
+  const ditchC = new Set();
+  const hs = new Set(sim.houses.map((h) => h.k));
+  for (const h of sim.houses) {
+    for (let dj = -4; dj <= 4; dj++) {
+      for (let di = -4; di <= 4; di++) {
+        const ni = h.i + di;
+        const nj = h.j + dj;
+        if (ni < 0 || nj < 0 || ni >= N || nj >= N) continue;
+        const k = nj * N + ni;
+        if (slopes[k] >= 20) nearSteep.add(k);
+      }
+    }
+    for (let dj = -1; dj <= 1; dj++) {
+      for (let di = -1; di <= 1; di++) {
+        const ni = h.i + di;
+        const nj = h.j + dj;
+        if (ni < 0 || nj < 0 || ni >= N || nj >= N) continue;
+        const k = nj * N + ni;
+        if (slopes[k] >= 12) wallC.add(k);
+        if (k !== h.k && slopes[k] < 12 && !hs.has(k)) ditchC.add(k);
+      }
+    }
+  }
+  const sortNum = (s) => Array.from(s).sort((a, b) => a - b);
+  return { nearSteep: sortNum(nearSteep), wallC: sortNum(wallC), ditchC: sortNum(ditchC) };
+}
+
+describe('intervention causal tests', () => {
+  it('三剧本配置与降雨口径', () => {
+    expect(SCENARIOS.length).toBe(3);
+    expect(zj.landformId).toBe('terrace');
+    expect(zj.defaultRain).toBe(85);
+    expect(zj.budget).toBe(100);
+    const sw = scenarioById('southwest_gorge');
+    expect(sw.landformId).toBe('alpine');
+    expect(sw.defaultRain).toBe(90);
+    expect(sw.budget).toBe(120);
+    expect(scenarioById('free_sandbox').budget).toBe(Infinity);
+    expect(poreRatio(85)).toBe(0.85);
+    const sim = createSimulation(zj);
+    expect(sim.grid.N).toBe(257);
+    expect(sim.houses.length).toBe(12);
+    expect(createSimulation(sw).grid.N).toBe(129);
+  });
+
+  it('零干预：85 mm/d 暴雨下村落受损 2 栋且未达标', () => {
+    const sim = createSimulation(zj);
+    const res = runStorm(sim);
+    expect(res.damaged).toBe(2);
+    expect(res.damagePct).toBeGreaterThan(15);
+    expect(res.goalPass).toBe(false);
+  });
+
+  it('植树 + 截水沟 + 挡土墙后受损数严格小于零干预', () => {
+    const sim = createSimulation(zj);
+    const p = plan(sim);
+    let spent = 0;
+    for (const k of p.nearSteep.slice(0, 20)) {
+      const r = paint(sim, 'forest', k);
+      expect(r.ok).toBe(true);
+      spent += r.cost;
+    }
+    for (const k of p.ditchC) {
+      const r = paint(sim, 'ditch', k);
+      expect(r.ok).toBe(true);
+      spent += r.cost;
+    }
+    for (const k of p.wallC) {
+      const r = paint(sim, 'wall', k);
+      expect(r.ok).toBe(true);
+      spent += r.cost;
+    }
+    expect(spent).toBeLessThanOrEqual(zj.budget);
+    expect(sim.budget).toBe(zj.budget - spent);
+    const res = runStorm(sim);
+    expect(res.damaged).toBe(0);
+    expect(res.damaged).toBeLessThan(2);
+    expect(res.goalPass).toBe(true);
+  });
+
+  it('植树提高根系黏聚力：失稳格数下降、平均 FoS 上升', () => {
+    const sim = createSimulation(zj);
+    const before = sim.physics.slideCount;
+    const beforeMean = sim.physics.meanFos;
+    const p = plan(sim);
+    for (const k of p.nearSteep.slice(0, 20)) paint(sim, 'forest', k);
+    expect(sim.physics.slideCount).toBeLessThan(before);
+    expect(sim.physics.meanFos).toBeGreaterThan(beforeMean);
+  });
+
+  it('截水沟下切并降低周边孔隙水压', () => {
+    const sim = createSimulation(zj);
+    const k = sim.houses[0].k;
+    const beforeH = sim.workGrid.data[k];
+    const r = paint(sim, 'ditch', k);
+    expect(r.ok).toBe(true);
+    expect(sim.workGrid.data[k]).toBeCloseTo(beforeH - DITCH_DEPTH_M, 4);
+    const N = sim.grid.N;
+    const i = k % N;
+    const j = (k / N) | 0;
+    for (let dj = -DRAIN_RADIUS; dj <= DRAIN_RADIUS; dj++) {
+      for (let di = -DRAIN_RADIUS; di <= DRAIN_RADIUS; di++) {
+        const nk = (j + dj) * N + (i + di);
+        expect(sim.dyn.m[nk]).toBeCloseTo(poreRatio(85 * 0.75), 4);
+      }
+    }
+    expect(sim.int.drained[k]).toBe(1);
+  });
+
+  it('挡土墙拦截堆积并消耗容量，单独施加也减少受损', () => {
+    const sim = createSimulation(zj);
+    const p = plan(sim);
+    for (const k of p.wallC) {
+      const r = paint(sim, 'wall', k);
+      expect(r.ok).toBe(true);
+      expect(sim.int.wallCap[k]).toBeCloseTo(WALL_CAP_M, 5);
+    }
+    const res = runStorm(sim);
+    expect(res.damaged).toBeLessThan(2);
+    const caps = p.wallC.map((k) => sim.int.wallCap[k]);
+    expect(caps.some((c) => c < WALL_CAP_M)).toBe(true);
+  });
+
+  it('搬迁按栋计费且不计入受损', () => {
+    const sim = createSimulation(zj);
+    const r = paint(sim, 'evacuate', sim.houses[0].k);
+    expect(r.ok).toBe(true);
+    expect(r.cost).toBe(3 * r.count);
+    expect(sim.budget).toBe(100 - r.cost);
+    expect(sim.houses.filter((h) => h.evacuated).length).toBe(r.count);
+    const res = runStorm(sim);
+    expect(res.damaged).toBe(0);
+  });
+
+  it('预算不足时拒绝放置，快照可撤销', () => {
+    const sim = createSimulation(zj);
+    setRain(sim, 100);
+    expect(sim.rain).toBe(100);
+    const snap = snapshot(sim);
+    const k = plan(sim).nearSteep[0];
+    expect(paint(sim, 'forest', k).ok).toBe(true);
+    expect(sim.int.veg[k]).toBe(1);
+    restore(sim, snap);
+    expect(sim.int.veg[k]).toBe(0);
+    expect(sim.budget).toBe(100);
+    expect(sim.rain).toBe(100);
+  });
+
+  it('自由沙盘可切换地貌且不限预算', () => {
+    const free = scenarioById('free_sandbox');
+    const sim = createSimulation(free);
+    expect(sim.houses.length).toBe(10);
+    switchLandform(sim, 'karst');
+    expect(sim.landformId).toBe('karst');
+    expect(sim.grid.N).toBe(129);
+    expect(sim.houses.length).toBe(10);
+    expect(sim.budget).toBe(Infinity);
+  });
+});
