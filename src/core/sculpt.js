@@ -1,5 +1,6 @@
-// src/core/sculpt.js —— 地理实验室自由捏山：4 种笔刷 × 3 档半径，独立高程修正层。
+// src/core/sculpt.js —— 自由沙盘捏山笔刷（4 种 × 3 档半径）与流水长期侵蚀演进。
 import { touchGrid } from './physics/core.js';
+import { streamPower, erodeStep, advanceErosion, ERODE_TAU_MS, ERODE_SNAP } from './physics/terrain.core.js';
 
 export const SCULPT_BRUSHES = {
   raise: { key: 'brush.raise', gain: 18 },
@@ -11,6 +12,7 @@ export const SCULPT_BRUSHES = {
 // 3 档半径以 129 栅格为基准，按当前网格边长等比缩放。
 export const SCULPT_RADII = [3, 6, 10];
 export const SCULPT_MAX_UNDO = 20;
+export const EROSION_MAX_M = 42;
 
 export function isSculptBrush(id) {
   return !!SCULPT_BRUSHES[id];
@@ -23,6 +25,11 @@ export function sculptRadius(N, tier) {
 
 export function createSculpt(N) {
   return new Float32Array(N * N);
+}
+
+export function createErosion(N) {
+  const total = N * N;
+  return { target: new Float32Array(total), shown: new Float32Array(total), maxStep: 0, animating: false };
 }
 
 // applySculpt：在 baseData + delta 上施加单笔；返回是否产生变化。
@@ -92,9 +99,44 @@ export function applySculpt(baseData, delta, N, brushId, k, radius) {
   return true;
 }
 
-// sculptGrid：把基准栅格与修正层叠加成新的工作栅格对象（触发按对象身份缓存的失效）。
-export function sculptGrid(baseGrid, delta) {
+// sculptGrid：基准栅格 + 捏山修正层 − 侵蚀下切量 → 新的工作栅格对象。
+export function sculptGrid(baseGrid, delta, erosionShown) {
   const data = Float32Array.from(baseGrid.data);
-  for (let k = 0; k < data.length; k++) data[k] += delta[k];
+  for (let k = 0; k < data.length; k++) {
+    data[k] += delta[k];
+    if (erosionShown) data[k] -= erosionShown[k];
+  }
   return touchGrid({ N: baseGrid.N, metersPerUnit: baseGrid.metersPerUnit, data });
+}
+
+// erosionStep：调用冻结 streamPower 与 erodeStep 推进一步，把下切量写入目标层；返回本步最大下切。
+export function erosionStep(grid, erosion, opts = {}) {
+  const sp = streamPower(grid, { threshold: opts.threshold || 80 });
+  const drop = erodeStep(grid, sp, opts);
+  const stepMax = advanceErosion(erosion.target, drop, EROSION_MAX_M);
+  erosion.maxStep = Math.max(erosion.maxStep, stepMax);
+  erosion.animating = stepMax > 0.01;
+  return { sp, drop, stepMax };
+}
+
+// erosionApproach：按时间常数把显示层向目标层逼近（与帧率无关）；返回 { done, remain }。
+export function erosionApproach(erosion, dtMs) {
+  const { shown, target } = erosion;
+  const k = 1 - Math.exp(-dtMs / ERODE_TAU_MS);
+  let remain = 0;
+  for (let i = 0; i < shown.length; i++) {
+    const t = target[i];
+    const s = shown[i];
+    if (s === t) continue;
+    const v = s + (t - s) * k;
+    const r = Math.abs(t - v);
+    if (r > remain) remain = r;
+    shown[i] = v;
+  }
+  if (remain <= ERODE_SNAP * Math.max(0.5, erosion.maxStep)) {
+    shown.set(target);
+    erosion.animating = false;
+    return { done: true, remain: 0 };
+  }
+  return { done: false, remain };
 }

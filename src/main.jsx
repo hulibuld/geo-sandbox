@@ -1,7 +1,13 @@
+// src/main.jsx —— 入口：挂载 Preact 应用并引入四份样式表。
 import { render } from 'preact';
 import App from './App.jsx';
-import { getLocale } from './i18n/index.js';
-import './styles/app.css';
+import { initStore } from './store/sandboxStore.js';
+import { initWindows } from './store/windowStore.js';
+import './styles/tokens.css';
+import './styles/layout.css';
+import './styles/windows.css';
+import './styles/overlays.css';
 
-document.documentElement.lang = getLocale();
+initStore();
+initWindows();
 render(<App />, document.getElementById('app'));

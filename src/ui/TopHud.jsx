@@ -1,100 +1,152 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { SCENARIOS, FREE_LANDFORMS, scenarioById } from '../core/scenarios.js';
+// src/ui/TopHud.jsx —— 顶栏：品牌状态、双模式、6 窗开关、教学入口、导出、三语三主题、地貌/机位控制。
+import { useRef } from 'preact/hooks';
+import { useStore, useWindows } from '../store/hooks.js';
+import { toggleWindow } from '../store/windowStore.js';
+import { SCENARIOS, FREE_LANDFORMS, PART_PRESETS, DUNE_KINDS, scenarioById } from '../core/scenarios.js';
 import { t } from '../i18n/index.js';
 import { selectScenario } from '../store/sandboxStore.js';
-import {
-  toggleMode, cycleThemeAction, selectLandform, randomizeSeed,
-} from '../store/geoActions.js';
+import * as act from '../store/geoActions.js';
 
-export default function TopHud({ state }) {
-  const sc = scenarioById(state.scenarioId);
-  const total = state.houses.length;
-  const evacuated = state.houses.filter((h) => h.evacuated).length;
-  const damaged = state.houses.filter((h) => h.damaged).length;
-  const safe = total - evacuated - damaged;
-  const budgetText =
-    state.budget === Infinity ? t('hud.budgetFree') : t('hud.budget', { left: state.budget });
-  const pct =
-    sc.budget === Infinity ? 100 : Math.max(0, Math.min(100, (state.budget / sc.budget) * 100));
-  const prev = useRef(damaged);
-  const [alertKey, setAlertKey] = useState(0);
-  useEffect(() => {
-    if (damaged > prev.current) setAlertKey((n) => n + 1);
-    prev.current = damaged;
-  }, [damaged]);
-  const running = state.running;
-  const progress = Math.max(0, Math.min(1, state.progress || 0));
-  const lab = state.mode === 'lab';
-  const badgeList = (state.badges || []).map((b) => t('badge.' + b)).join(' · ');
+const WINDOW_BTNS = [
+  ['contour2d', 'top.winContour'], ['profile', 'top.winProfile'], ['threshold', 'top.winThreshold'],
+  ['borehole', 'top.winBorehole'], ['inspector', 'top.winInspector'], ['compare', 'top.winCompare'],
+];
+const CAMERAS = [
+  ['persp', 'camera.persp'], ['top', 'camera.top'], ['low', 'camera.low'],
+  ['village', 'camera.village'], ['profile', 'camera.profile'],
+];
+const THEMES = [['atlas', 'theme.atlas'], ['night', 'theme.night'], ['projector', 'theme.projector']];
+const LOCALES = [['zh-CN', '简'], ['zh-TW', '繁'], ['en', 'EN']];
+
+function Btn({ on, onClick, children, disabled, title, cls = '' }) {
+  return (
+    <button
+      type="button"
+      class={`hud-btn${on ? ' is-on' : ''} ${cls}`}
+      aria-pressed={on == null ? undefined : !!on}
+      disabled={disabled}
+      title={title}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+}
+
+export default function TopHud() {
+  const s = useStore();
+  const wins = useWindows();
+  const fileRef = useRef(null);
+  const sc = scenarioById(s.scenarioId);
+  const lab = s.mode === 'lab';
+  const statusKey = s.eroding ? 'status.eroding' : s.running ? 'status.running' : s.done ? 'status.done' : 'status.ready';
   return (
     <header class="top-hud">
-      <div class="hud-bar">
+      <div class="hud-row hud-main">
         <div class="brand">
-          <h1>{t('app.title')}</h1>
-          <span class={'status' + (running ? ' is-running' : '')}>
-            {t(running ? 'status.running' : 'status.ready')}
-            {running ? ' · ' + state.remainingSec + 's' : ''}
-          </span>
+          <span class="brand-mark" aria-hidden="true">◈</span>
+          <div>
+            <strong>{t('app.title')}</strong>
+            <small>{t(sc.i18nKey)} · {s.gridN}×{s.gridN}</small>
+          </div>
+          <span class={`status-pill${s.running ? ' is-live' : s.done ? ' is-done' : ''}`}>{t(statusKey)}</span>
         </div>
-        <div class="mode-row">
-          <button type="button" class={'btn-mech' + (!lab ? ' is-active' : '')}
-            aria-pressed={!lab} onClick={() => lab && toggleMode()}>{t('mode.defense')}</button>
-          <button type="button" class={'btn-mech' + (lab ? ' is-active' : '')}
-            aria-pressed={lab} onClick={() => !lab && toggleMode()}>{t('mode.lab')}</button>
+        <div class="hud-modes" role="group" aria-label="mode">
+          <Btn on={!lab} onClick={() => selectScenario(s.scenarioId === 'free_sandbox' ? 'zhejiang_hill' : s.scenarioId)}>{t('mode.defense')}</Btn>
+          <Btn on={lab} onClick={() => selectScenario('free_sandbox')}>{t('mode.lab')}</Btn>
         </div>
-        <div class="hud-actions">
-          <span class="badge-count" title={badgeList || t('result.badges')}>
-            {t('hud.badges', { n: state.badgeCount || 0 })}
-          </span>
-          <button type="button" class="btn-mech" onClick={() => cycleThemeAction()}
-            title={t('theme.' + state.themeMode)}>{t('theme.' + state.themeMode)}</button>
+        <div class="hud-spacer" />
+        <div class="hud-group">
+          {WINDOW_BTNS.map(([id, key]) => (
+            <Btn key={id} on={wins[id] && wins[id].open} onClick={() => toggleWindow(id)}>{t(key)}</Btn>
+          ))}
+          <Btn on={s.measureMode} onClick={act.toggleMeasure}>{t('top.measure')}</Btn>
+        </div>
+        <div class="hud-group">
+          <Btn on={s.lectureOpen} onClick={act.startLecture}>{t('top.lecture')}</Btn>
+          <Btn onClick={() => act.openModal('misconceptions')}>{t('top.misconceptions')}</Btn>
+          <Btn onClick={() => act.openModal('citations')}>{t('top.citations')}</Btn>
+          <div class="export-wrap">
+            <Btn on={s.exportOpen} onClick={() => act.setExportOpen(!s.exportOpen)}>{t('top.export')} ▾</Btn>
+            {s.exportOpen && (
+              <div class="export-menu" role="menu">
+                <button type="button" onClick={() => { act.exportPng(); act.setExportOpen(false); }}>{t('export.png')}</button>
+                <button type="button" onClick={() => { act.exportSvg(); act.setExportOpen(false); }}>{t('export.svg')}</button>
+                <button type="button" onClick={() => { act.exportHtml(); act.setExportOpen(false); }}>{t('export.html')}</button>
+                <button type="button" onClick={() => { act.copyShareLink(); act.setExportOpen(false); }}>{t('export.link')}</button>
+                <button type="button" onClick={() => { act.exportJson(); act.setExportOpen(false); }}>{t('export.json')}</button>
+                <button type="button" onClick={() => fileRef.current && fileRef.current.click()}>{t('export.import')}</button>
+                <button type="button" onClick={() => { act.resetLayout(); act.setExportOpen(false); }}>{t('export.resetLayout')}</button>
+              </div>
+            )}
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/json,.json"
+              class="visually-hidden"
+              onChange={(e) => { const f = e.target.files && e.target.files[0]; if (f) act.importJsonFile(f); e.target.value = ''; }}
+            />
+          </div>
+        </div>
+        <div class="hud-group">
+          {LOCALES.map(([id, label]) => (
+            <Btn key={id} on={s.locale === id} onClick={() => act.setLocaleAction(id)} cls="btn-locale">{label}</Btn>
+          ))}
+        </div>
+        <div class="hud-group">
+          {THEMES.map(([id, key]) => (
+            <Btn key={id} on={s.theme === id} onClick={() => act.setTheme(id)}>{t(key)}</Btn>
+          ))}
         </div>
       </div>
-      <div class="scenario-row">
+      <div class="hud-row hud-sub">
         {lab ? (
           <>
-            {FREE_LANDFORMS.map((l) => (
-              <button key={l.id} type="button"
-                class={'btn-mech chip' + (l.id === state.landformId ? ' is-active' : '')}
-                aria-pressed={l.id === state.landformId}
-                onClick={() => selectLandform(l.id)}>{t(l.key)}</button>
-            ))}
-            <button type="button" class="btn-mech chip seed-btn" onClick={() => randomizeSeed()}>
-              {t('lab.randomSeed')}
-            </button>
-            <span class="seed-tag">{t('lab.seed', { n: state.seed })}</span>
+            <div class="hud-group">
+              {FREE_LANDFORMS.map((l) => (
+                <Btn key={l.id} on={s.landformId === l.id} onClick={() => act.selectLandform(l.id)}>{t(l.key)}</Btn>
+              ))}
+            </div>
+            <label class="hud-select">
+              <span>{t('lab.partPreset')}</span>
+              <select value={s.partId || ''} onChange={(e) => { if (e.target.value) act.selectPart(e.target.value); }}>
+                <option value="">—</option>
+                {PART_PRESETS.map((p) => <option key={p.id} value={p.id}>{t(p.key)}</option>)}
+              </select>
+            </label>
+            {s.landformId === 'dune' && (
+              <div class="hud-group">
+                {DUNE_KINDS.map((d) => (
+                  <Btn key={d.id} on={s.duneKind === d.id} onClick={() => act.selectDuneKind(d.id)}>{t(d.key)}</Btn>
+                ))}
+              </div>
+            )}
+            {s.landformId === 'volcano' && (
+              <label class="chk hud-chk">
+                <input type="checkbox" checked={!!s.singlePeak} onChange={act.toggleSinglePeak} />
+                {t('lab.singlePeak')}
+              </label>
+            )}
+            <span class="hud-seed">{t('lab.seed', { n: s.seed })}</span>
+            <Btn onClick={act.randomizeSeed}>{t('lab.randomSeed')}</Btn>
           </>
         ) : (
-          SCENARIOS.map((s) => (
-            <button key={s.id} type="button"
-              class={'btn-mech chip' + (s.id === state.scenarioId ? ' is-active' : '')}
-              aria-pressed={s.id === state.scenarioId}
-              onClick={() => selectScenario(s.id)}>{t(s.i18nKey)}</button>
-          ))
+          <>
+            {SCENARIOS.filter((x) => !x.free).map((x) => (
+              <Btn key={x.id} on={s.scenarioId === x.id} onClick={() => selectScenario(x.id)}>{t(x.i18nKey)}</Btn>
+            ))}
+            <span class="hud-goal">{t('hud.goal', { p: sc.goalDamageMaxPct })}</span>
+            <span class="hud-goal">{t('hud.badges', { n: s.badgeCount || 0 })}</span>
+          </>
         )}
+        <div class="hud-spacer" />
+        <div class="hud-group">
+          {CAMERAS.map(([id, key]) => (
+            <Btn key={id} on={s.camPreset === id} onClick={() => act.setCamera(id)}>{t(key)}</Btn>
+          ))}
+          <Btn on={s.autoOrbit} onClick={act.toggleAutoOrbit}>{t('camera.orbit')}</Btn>
+        </div>
       </div>
-      <div class="stat-row">
-        <div class={'stat houses' + (alertKey ? ' is-alert' : '')} key={'house-' + alertKey}
-          onAnimationEnd={() => alertKey && setAlertKey(0)}>
-          <span>{t('hud.safe', { n: safe })}</span>
-          <span class="stat-sep">/</span>
-          <span>{t('hud.evacuated', { n: evacuated })}</span>
-          <span class="stat-sep">/</span>
-          <span class="stat-dmg">{t('hud.damaged', { n: damaged })}</span>
-        </div>
-        <div class="stat budget">
-          <span>{budgetText}</span>
-          <div class="bar" aria-hidden="true"><i style={{ width: pct + '%' }} /></div>
-        </div>
-        {sc.goalDamageMaxPct != null && (
-          <div class="stat goal">{t('hud.goal', { p: sc.goalDamageMaxPct })}</div>
-        )}
-      </div>
-      {running && (
-        <div class="storm-progress" aria-hidden="true">
-          <i style={{ width: progress * 100 + '%' }} />
-        </div>
-      )}
     </header>
   );
 }

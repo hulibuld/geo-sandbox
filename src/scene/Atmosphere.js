@@ -1,21 +1,12 @@
-// src/scene/Atmosphere.js —— 渐变天空球、指数雾、暴雨过渡、黑白主题天光、太阳轨迹与镜头飞越。
-import {
-  SphereGeometry,
-  ShaderMaterial,
-  BackSide,
-  Mesh,
-  FogExp2,
-  Color,
-  Vector3,
-} from 'three';
+// src/scene/Atmosphere.js —— 三套主题天光（图册 / 夜间 / 投影）、渐变天空、指数雾与太阳轨迹。
+import { SphereGeometry, ShaderMaterial, BackSide, Mesh, FogExp2, Color, Vector3 } from 'three';
 
 const SKY_VERT = `
 varying vec3 vDir;
 void main() {
   vDir = position;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}
-`;
+}`;
 
 const SKY_FRAG = `
 uniform float uStorm;
@@ -23,156 +14,111 @@ uniform vec3 uSunDir;
 uniform vec3 uLow;
 uniform vec3 uMid;
 uniform vec3 uTop;
-uniform float uWarm;
 varying vec3 vDir;
 void main() {
   vec3 d = normalize(vDir);
   float h = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
   vec3 col = mix(uLow, uMid, smoothstep(0.0, 0.5, h));
   col = mix(col, uTop, smoothstep(0.5, 1.0, h));
-  col = mix(col, col * vec3(1.12, 0.92, 0.78), uWarm * (1.0 - smoothstep(0.15, 0.55, h)));
-  float glow = pow(max(dot(d, uSunDir), 0.0), 16.0) * (1.0 - uStorm) * 0.22;
-  col += vec3(1.0, 0.86, 0.68) * glow;
+  float glow = pow(max(dot(d, uSunDir), 0.0), 14.0) * (1.0 - uStorm) * 0.2;
+  col += vec3(1.0, 0.88, 0.7) * glow;
+  col = mix(col, col * 0.62 + vec3(0.05, 0.06, 0.08), uStorm * 0.65);
   gl_FragColor = vec4(col, 1.0);
-}
-`;
+}`;
 
-// 深色：野外勘探石板夜幕；浅色：国家测绘纸暖灰天光。
-const DARK = {
-  calmFog: new Color(0x1c2b3a),
-  stormFog: new Color(0x0e151d),
-  calmD: 0.055,
-  stormD: 0.115,
-  low: [0.24, 0.34, 0.44],
-  mid: [0.11, 0.19, 0.30],
-  top: [0.05, 0.09, 0.16],
-};
-const LIGHT = {
-  calmFog: new Color(0xdcd9cf),
-  stormFog: new Color(0x8f969a),
-  calmD: 0.035,
-  stormD: 0.085,
-  low: [0.88, 0.85, 0.78],
-  mid: [0.8, 0.8, 0.76],
-  top: [0.68, 0.72, 0.75],
-};
-
-const PRESETS = {
-  zhejiang_hill: { pos: [2.4, 2.0, 2.7], target: [0, 0.2, 0.15] },
-  southwest_gorge: { pos: [-2.3, 2.2, 2.8], target: [0, 0.28, 0] },
-  free_sandbox: { pos: [2.7, 2.5, 3.0], target: [0, 0.25, 0] },
+export const THEME_PALETTES = {
+  atlas: {
+    fog: new Color('#dfe8ee'), stormFog: new Color('#9aa6ae'), density: 0.065, stormDensity: 0.12,
+    hemiSky: new Color('#ffffff'), hemiGround: new Color('#b8ae98'), hemiInt: 0.9,
+    sun: new Color('#fff2d8'), sunInt: 1.55,
+    low: [0.88, 0.91, 0.92], mid: [0.80, 0.86, 0.89], top: [0.62, 0.74, 0.84],
+  },
+  night: {
+    fog: new Color('#1b2634'), stormFog: new Color('#0e141c'), density: 0.07, stormDensity: 0.13,
+    hemiSky: new Color('#8fa6c4'), hemiGround: new Color('#2a3039'), hemiInt: 0.55,
+    sun: new Color('#cfe0ff'), sunInt: 0.95,
+    low: [0.12, 0.17, 0.24], mid: [0.07, 0.11, 0.18], top: [0.03, 0.05, 0.10],
+  },
+  projector: {
+    fog: new Color('#f4f4f1'), stormFog: new Color('#c9cdd0'), density: 0.02, stormDensity: 0.06,
+    hemiSky: new Color('#ffffff'), hemiGround: new Color('#d8d6d0'), hemiInt: 1.15,
+    sun: new Color('#ffffff'), sunInt: 1.9,
+    low: [0.97, 0.97, 0.96], mid: [0.95, 0.96, 0.96], top: [0.86, 0.90, 0.93],
+  },
 };
 
-function isLightTheme() {
-  return (
-    typeof document !== 'undefined' &&
-    document.documentElement.getAttribute('data-theme') === 'light'
-  );
-}
-
-function mix3(a, b, t) {
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-}
-
-// sunVector：太阳时刻 5.0–20.0 → 单位方向向量（东升西落，正午最高约 62°）。
-export function sunVector(hour, out = new Vector3()) {
-  const t = Math.max(0, Math.min(1, ((Number(hour) || 12) - 5) / 15));
-  const az = Math.PI * (0.15 + 0.7 * t);
-  const el = Math.sin(Math.PI * t) * (Math.PI / 180) * 62;
-  const cosE = Math.cos(el);
-  out.set(Math.cos(az) * cosE, Math.sin(el), Math.sin(az) * cosE);
-  return out;
-}
-
-export function createAtmosphere(scene) {
+export function createAtmosphere(scene, renderer) {
   const skyMat = new ShaderMaterial({
     uniforms: {
-      uStorm: { value: 0 },
-      uSunDir: { value: new Vector3(0.45, 0.75, 0.35).normalize() },
-      uLow: { value: new Vector3(...DARK.low) },
-      uMid: { value: new Vector3(...DARK.mid) },
-      uTop: { value: new Vector3(...DARK.top) },
-      uWarm: { value: 0 },
+      uStorm: { value: 0 }, uSunDir: { value: new Vector3(0.4, 0.8, 0.3) },
+      uLow: { value: new Vector3(0.88, 0.91, 0.92) },
+      uMid: { value: new Vector3(0.80, 0.86, 0.89) },
+      uTop: { value: new Vector3(0.62, 0.74, 0.84) },
     },
     vertexShader: SKY_VERT,
     fragmentShader: SKY_FRAG,
     side: BackSide,
     depthWrite: false,
   });
-  const skyGeo = new SphereGeometry(28, 24, 16);
-  const sky = new Mesh(skyGeo, skyMat);
+  const sky = new Mesh(new SphereGeometry(40, 24, 16), skyMat);
   sky.frustumCulled = false;
-  sky.renderOrder = -1;
   scene.add(sky);
-  const fog = new FogExp2(DARK.calmFog.getHex(), DARK.calmD);
-  scene.fog = fog;
-  const calmFog = new Color();
-  const stormFog = new Color();
-  const sunVec = new Vector3();
-  let stormFactor = 0;
-  let lightFactor = isLightTheme() ? 1 : 0;
-  let fly = null;
+  scene.fog = new FogExp2('#dfe8ee', 0.065);
+  const fogCol = new Color('#dfe8ee');
+  const targetFog = new Color('#dfe8ee');
+  const targetLow = new Vector3(0.88, 0.91, 0.92);
+  const targetMid = new Vector3(0.80, 0.86, 0.89);
+  const targetTop = new Vector3(0.62, 0.74, 0.84);
+  const sunDir = new Vector3(0.4, 0.8, 0.3);
+  const tmp = new Color();
+  let storm = 0;
+  let density = 0.065;
 
-  function update(dt, running, sunHour = 12) {
-    const target = running ? 1 : 0;
-    stormFactor += (target - stormFactor) * Math.min(1, dt * 2.2);
-    if (Math.abs(target - stormFactor) < 0.001) stormFactor = target;
-    const lt = isLightTheme() ? 1 : 0;
-    lightFactor += (lt - lightFactor) * Math.min(1, dt * 2.6);
-    if (Math.abs(lt - lightFactor) < 0.001) lightFactor = lt;
-    sunVector(sunHour, sunVec);
-    const warm = Math.max(0, 1 - Math.max(0, sunVec.y) * 2.2);
-
-    skyMat.uniforms.uStorm.value = stormFactor;
-    skyMat.uniforms.uSunDir.value.copy(sunVec);
-    skyMat.uniforms.uWarm.value = warm;
-    const lo = mix3(DARK.low, LIGHT.low, lightFactor);
-    const mi = mix3(DARK.mid, LIGHT.mid, lightFactor);
-    const tp = mix3(DARK.top, LIGHT.top, lightFactor);
-    const dim = 1 - 0.55 * stormFactor;
-    skyMat.uniforms.uLow.value.set(lo[0] * dim, lo[1] * dim, lo[2] * dim);
-    skyMat.uniforms.uMid.value.set(mi[0] * dim, mi[1] * dim, mi[2] * dim);
-    skyMat.uniforms.uTop.value.set(tp[0] * dim, tp[1] * dim, tp[2] * dim);
-
-    calmFog.copy(DARK.calmFog).lerp(LIGHT.calmFog, lightFactor);
-    stormFog.copy(DARK.stormFog).lerp(LIGHT.stormFog, lightFactor);
-    fog.color.copy(calmFog).lerp(stormFog, stormFactor);
-    const calmD = DARK.calmD + (LIGHT.calmD - DARK.calmD) * lightFactor;
-    const stormD = DARK.stormD + (LIGHT.stormD - DARK.stormD) * lightFactor;
-    fog.density = calmD + (stormD - calmD) * stormFactor;
-    return stormFactor;
-  }
-
-  function flyTo(camera, controls, scenarioId) {
-    const p = PRESETS[scenarioId] || PRESETS.free_sandbox;
-    fly = {
-      t: 0,
-      fromPos: camera.position.clone(),
-      toPos: new Vector3(p.pos[0], p.pos[1], p.pos[2]),
-      fromTarget: controls.target.clone(),
-      toTarget: new Vector3(p.target[0], p.target[1], p.target[2]),
-    };
-  }
-
-  function cancelFly() {
-    fly = null;
-  }
-
-  function stepFly(dt, camera, controls) {
-    if (!fly) return;
-    fly.t = Math.min(1, fly.t + dt / 0.75);
-    const k = 1 - Math.pow(1 - fly.t, 3);
-    camera.position.lerpVectors(fly.fromPos, fly.toPos, k);
-    controls.target.lerpVectors(fly.fromTarget, fly.toTarget, k);
-    if (fly.t >= 1) fly = null;
+  // update：按 state.theme 平滑逼近目标天光，按 sunHour 计算太阳方位，暴雨时压暗加雾。
+  function update(dt, state, sim, hemi, sun) {
+    const pal = THEME_PALETTES[state.theme] || THEME_PALETTES.atlas;
+    const k = 1 - Math.exp(-Math.max(0.001, dt) * 5);
+    const stormTarget = sim && sim.running ? 1 : (sim && sim.done ? 0.35 : 0);
+    storm += (stormTarget - storm) * k;
+    targetFog.copy(pal.fog).lerp(pal.stormFog, storm);
+    fogCol.lerp(targetFog, k);
+    scene.fog.color.copy(fogCol);
+    const td = pal.density + (pal.stormDensity - pal.density) * storm;
+    density += (td - density) * k;
+    scene.fog.density = density;
+    targetLow.set(pal.low[0], pal.low[1], pal.low[2]);
+    targetMid.set(pal.mid[0], pal.mid[1], pal.mid[2]);
+    targetTop.set(pal.top[0], pal.top[1], pal.top[2]);
+    skyMat.uniforms.uLow.value.lerp(targetLow, k);
+    skyMat.uniforms.uMid.value.lerp(targetMid, k);
+    skyMat.uniforms.uTop.value.lerp(targetTop, k);
+    skyMat.uniforms.uStorm.value = storm;
+    const hour = state.sunHour == null ? 12 : state.sunHour;
+    const a = ((hour - 6) / 12) * Math.PI;
+    sunDir.set(Math.cos(a) * 0.85, Math.max(0.18, Math.sin(a)), 0.42).normalize();
+    skyMat.uniforms.uSunDir.value.copy(sunDir);
+    if (hemi) {
+      hemi.color.lerp(pal.hemiSky, k);
+      hemi.groundColor.lerp(pal.hemiGround, k);
+      hemi.intensity += (pal.hemiInt * (1 - storm * 0.25) - hemi.intensity) * k;
+    }
+    if (sun) {
+      sun.color.lerp(pal.sun, k);
+      sun.intensity += (pal.sunInt * (1 - storm * 0.45) - sun.intensity) * k;
+      sun.position.copy(sunDir).multiplyScalar(6);
+    }
+    if (renderer) {
+      tmp.copy(fogCol);
+      renderer.setClearColor(tmp, 1);
+    }
+    return sunDir;
   }
 
   function dispose() {
     scene.remove(sky);
-    skyGeo.dispose();
+    sky.geometry.dispose();
     skyMat.dispose();
-    scene.fog = null;
   }
 
-  return { fog, update, flyTo, cancelFly, stepFly, dispose };
+  return { update, dispose, sunDir };
 }

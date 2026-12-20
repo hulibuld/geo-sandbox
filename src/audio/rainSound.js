@@ -1,79 +1,41 @@
-// src/audio/rainSound.js —— 暴雨环境音：本地片段解码后循环播放，音量随雨强变化。
-import rainUrl from '../assets/rain-loop.mp3';
-const MAX_S = 6, TRIM_S = 0.08, XFADE_S = 0.5, FADE_S = 0.35, VOL_MIN = 0.3, VOL_MAX = 0.85, RAIN_MAX = 100;
-let ctx = null, gain = null, source = null, loopBuffer = null, decoding = false, want = 0, stopTimer = 0;
-function ensureContext() {
-  if (ctx) return true;
-  const Ctor = typeof window !== 'undefined' ? window.AudioContext || window.webkitAudioContext : null;
-  if (!Ctor) return false;
-  try { ctx = new Ctor(); } catch (e) { return false; }
-  gain = ctx.createGain(); gain.gain.value = 0;
-  gain.connect(ctx.destination);
-  return true;
-}
-function ramp() {
-  if (!ctx) return;
-  const now = ctx.currentTime;
-  const v = want > 0 ? VOL_MIN + ((VOL_MAX - VOL_MIN) * want) / RAIN_MAX : 0;
-  gain.gain.cancelScheduledValues(now);
-  gain.gain.setTargetAtTime(v, now, FADE_S / 3);
-}
-function makeLoop(buf) {
-  const sr = buf.sampleRate, data = buf.getChannelData(0);
-  const trim = Math.min(TRIM_S, buf.duration * 0.05);
-  const usable = Math.min(MAX_S, buf.duration - 2 * trim);
-  const i0 = Math.floor(trim * sr), xf = Math.min(XFADE_S, usable * 0.25);
-  const len = Math.floor((usable - xf) * sr), nx = Math.max(1, Math.floor(xf * sr));
-  if (!(len > nx) || i0 + len + nx > data.length) return null;
-  const out = ctx.createBuffer(1, len, sr), o = out.getChannelData(0);
-  for (let i = 0; i < len; i++) {
-    const v = data[i0 + i];
-    o[i] = i < nx ? v * (i / nx) + data[i0 + len + i] * (1 - i / nx) : v;
-  }
-  return out;
-}
-async function loadBytes() {
-  if (!rainUrl.startsWith('data:')) return (await fetch(rainUrl)).arrayBuffer();
-  const bin = atob(rainUrl.slice(rainUrl.indexOf(',') + 1));
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes.buffer;
-}
-function decodeLoop() {
-  decoding = true;
-  loadBytes().then((b) => ctx.decodeAudioData(b)).then((buf) => {
-    decoding = false;
-    loopBuffer = makeLoop(buf);
-    if (want > 0) start();
-  }).catch(() => { decoding = false; });
-}
-function start() {
-  if (!ctx || !loopBuffer) return;
-  if (source) return ramp();
-  source = ctx.createBufferSource();
-  source.buffer = loopBuffer; source.loop = true;
-  source.connect(gain);
-  source.start();
-  ramp();
-}
-function stop() {
-  if (!ctx) return;
-  ramp();
-  if (!source || stopTimer) return;
-  stopTimer = setTimeout(() => {
-    stopTimer = 0;
-    if (!source || want > 0) return;
-    try { source.stop(); } catch (e) { /* 已停 */ }
-    source.disconnect(); source = null;
-  }, FADE_S * 4000);
-}
-export function syncRainSound(rain) {
-  const n = Number(rain);
-  want = Number.isFinite(n) && n > 0 ? Math.min(RAIN_MAX, n) : 0;
-  if (want <= 0) return stop();
-  if (!ensureContext()) return;
-  if (stopTimer) { clearTimeout(stopTimer); stopTimer = 0; }
-  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-  if (!loopBuffer) return decoding ? undefined : decodeLoop();
-  start();
+// src/audio/rainSound.js —— WebAudio 白噪声雨声（无音频文件），雨强映射音量，停止时淡出。
+let ctx = null;
+let gain = null;
+let started = false;
+
+export function syncRainSound(level) {
+  try {
+    if (typeof window === 'undefined') return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!level) {
+      if (gain && ctx) gain.gain.setTargetAtTime(0, ctx.currentTime, 0.18);
+      return;
+    }
+    if (!ctx) {
+      ctx = new AC();
+      const len = Math.floor(ctx.sampleRate * 2);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 1300;
+      filter.Q.value = 0.55;
+      gain = ctx.createGain();
+      gain.gain.value = 0;
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start();
+      started = true;
+    }
+    if (ctx.state === 'suspended') ctx.resume();
+    const v = Math.min(0.32, 0.03 + (level / 100) * 0.28);
+    gain.gain.setTargetAtTime(v, ctx.currentTime, 0.25);
+    if (!started) started = true;
+  } catch (e) { /* 音频不可用时静默降级 */ }
 }

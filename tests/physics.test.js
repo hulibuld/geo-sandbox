@@ -142,8 +142,13 @@ describe('V4 M10 simulation fixes', () => {
     expect(FREE_LANDFORMS.find((l) => l.id === 'volcano').seed).toBe(202606);
     expect(volcanoLayout(202606).side).toBe(null);
     expect(volcanoLayout(202605).side).not.toBe(null);
-    expect(LANDFORM_DEFAULTS.terrace.defaultVE).toBe(2.2);
-    expect(defaultVEFor('dune')).toBe(3.5);
+    expect(LANDFORM_DEFAULTS.terrace.defaultVE).toBe(3.2);
+    expect(LANDFORM_DEFAULTS.alpine.defaultVE).toBe(1.45);
+    expect(LANDFORM_DEFAULTS.karst.defaultVE).toBe(1.8);
+    expect(LANDFORM_DEFAULTS.volcano.defaultVE).toBe(1.6);
+    expect(LANDFORM_DEFAULTS.coast.defaultVE).toBe(2.0);
+    expect(LANDFORM_DEFAULTS.plain.defaultVE).toBe(2.8);
+    expect(defaultVEFor('dune')).toBe(2.2);
     expect(defaultVEFor('unknown')).toBe(1);
   });
 

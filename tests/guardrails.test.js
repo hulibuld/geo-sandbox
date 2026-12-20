@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CITATIONS } from '../src/core/citations.js';
-import { DICT, LOCALES } from '../src/i18n/dict.js';
+import { DICT, LECTURE, LOCALES } from '../src/i18n/dict.js';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SRC = join(ROOT, 'src');
@@ -50,7 +50,7 @@ const hostAllowed = (url) => {
   }
 };
 
-describe('guardrails', () => {
+describe('V5 guardrails', () => {
   it('冻结内核与文献表 SHA-256 指纹锁定', () => {
     for (const [file, hash] of Object.entries(FROZEN)) expect(sha(file), file).toBe(hash);
   });
@@ -73,7 +73,7 @@ describe('guardrails', () => {
       const rel = p.slice(SRC.length + 1).replace(/\\/g, '/');
       if (rel === 'core/citations.js' || rel === 'core/physics/core.js') continue;
       const text = readFileSync(p, 'utf8');
-      for (const m of text.matchAll(/https?:\/\/[^\s"'`<>)\\]/g)) {
+      for (const m of text.matchAll(/https?:\/\/[^\s"'`<>)\\]+/g)) {
         const url = m[0];
         if (hostAllowed(url) || /(^|\.)w3\.org$/.test(new URL(url).host)) continue;
         bad.push(`${rel}: ${url}`);
@@ -82,9 +82,9 @@ describe('guardrails', () => {
     expect(bad).toEqual([]);
   });
 
-  it('三语词典 key 完全对齐、无空值、无 HTML、≤180 个 key', () => {
+  it('三语主词典 key 完全对齐、无空值、无 HTML、≤340 个 key、每份 ≤350 行', () => {
     const base = Object.keys(DICT['zh-CN']).sort();
-    expect(base.length).toBeLessThanOrEqual(180);
+    expect(base.length).toBeLessThanOrEqual(340);
     for (const loc of LOCALES) {
       expect(Object.keys(DICT[loc]).sort(), loc).toEqual(base);
       for (const k of base) {
@@ -94,23 +94,46 @@ describe('guardrails', () => {
       }
     }
     for (const f of ['src/i18n/zh-CN.js', 'src/i18n/zh-TW.js', 'src/i18n/en.js']) {
-      expect(lineCount(f), f).toBeLessThanOrEqual(260);
+      expect(lineCount(f), f).toBeLessThanOrEqual(350);
     }
     expect(lineCount('src/i18n/dict.js')).toBeLessThanOrEqual(40);
     expect(lineCount('src/i18n/index.js')).toBeLessThanOrEqual(50);
   });
 
-  it('测绘仪器 CSS 红线：无 backdrop-filter、圆角不超过 3px', () => {
+  it('教学数据 lecture-*.js：三语 id 对齐、≤340 行、无 HTML', () => {
+    const files = ['lecture-zh-CN.js', 'lecture-zh-TW.js', 'lecture-en.js'];
+    for (const f of files) expect(lineCount(`src/i18n/${f}`), f).toBeLessThanOrEqual(340);
+    const baseSteps = LECTURE['zh-CN'].steps.map((x) => x.id);
+    const baseCards = LECTURE['zh-CN'].cards.map((x) => x.id);
+    expect(baseSteps.length).toBe(7);
+    expect(baseCards.length).toBe(10);
+    for (const loc of LOCALES) {
+      const d = LECTURE[loc];
+      expect(d.steps.map((x) => x.id), loc).toEqual(baseSteps);
+      expect(d.cards.map((x) => x.id), loc).toEqual(baseCards);
+      for (const item of [...d.steps, ...d.cards]) {
+        expect(item.title.trim().length > 0 && item.body.trim().length > 0, `${loc}:${item.id}`).toBe(true);
+        expect(/<[^>]*>/.test(item.title + item.body), `${loc}:${item.id}`).toBe(false);
+      }
+    }
+  });
+
+  it('测绘仪器 CSS 红线：无 backdrop-filter、圆角 0 或 ≤3px（含 --radius 变量）', () => {
     const cssFiles = walk(join(SRC, 'styles')).filter((p) => p.endsWith('.css'));
     expect(cssFiles.length).toBeGreaterThan(0);
+    const tokens = readFileSync(join(SRC, 'styles/tokens.css'), 'utf8');
+    const rm = tokens.match(/--radius:\s*(\d+(?:\.\d+)?)px/);
+    expect(rm && Number(rm[1]) <= 3).toBe(true);
     for (const p of cssFiles) {
       const text = readFileSync(p, 'utf8');
       expect(/backdrop-filter/i.test(text), p).toBe(false);
       for (const m of text.matchAll(/border-radius\s*:\s*([^;]+)/g)) {
-        const raw = m[1].trim();
-        const px = raw.match(/^(\d+(?:\.\d+)?)px$/);
-        const zero = raw === '0';
-        expect(zero || (px && Number(px[1]) <= 3), `${p}: ${raw}`).toBe(true);
+        for (const rawPart of m[1].split('/')[0].trim().split(/\s+/)) {
+          const raw = rawPart.trim();
+          const px = raw.match(/^(\d+(?:\.\d+)?)px$/);
+          const ok = raw === '0' || raw === 'var(--radius)' || (px && Number(px[1]) <= 3);
+          expect(ok, `${p}: ${raw}`).toBe(true);
+        }
       }
     }
   });
@@ -119,7 +142,7 @@ describe('guardrails', () => {
     expect(lineCount('src/scene/terrainShader.js')).toBeLessThanOrEqual(250);
   });
 
-  it('非冻结区新建文件不超过 350 行', () => {
+  it('非冻结区每个源码文件不超过 350 行', () => {
     const over = [];
     for (const p of walk(SRC)) {
       if (!/\.(js|jsx|css)$/.test(p)) continue;

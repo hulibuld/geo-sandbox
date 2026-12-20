@@ -1,64 +1,54 @@
-// src/store/geoActions.js —— 主题三态、双模式、主循环与地理实验室/剖面/判据 action。
+// src/store/geoActions.js —— 主题/语言直选、地貌/部位/沙丘、剖面/测距/钻孔、机位、导览与弹层动作。
 import {
   TICKS_PER_SEC, switchLandform, setVE as simSetVE, setSoil as simSetSoil,
   setBaseVeg as simSetBaseVeg, setWeather as simSetWeather,
 } from '../core/simulation.js';
+import { defaultVEFor } from '../core/scenarios.js';
 import { markLandformVisited } from '../core/assessment.js';
-import { cycleLocale, getLocale } from '../i18n/index.js';
-import { getState, getSim, notify, syncSim, resetTransient, selectScenario } from './sandboxStore.js';
+import { setLocale, getLocale } from '../i18n/index.js';
+import { openWindow } from './windowStore.js';
+import {
+  getState, getSim, notify, syncSim, selectScenario, switchLandformAction,
+} from './sandboxStore.js';
+export * from './exportActions.js';
 
-const THEME_KEY = 'geo_theme';
-export const THEMES = ['system', 'light', 'dark'];
-export const MODES = ['defense', 'lab'];
+export const THEMES = ['atlas', 'night', 'projector'];
+export const LOCALE_TAGS = ['zh-CN', 'zh-TW', 'en'];
+const THEME_KEY = 'geo_v5_theme';
 const themeListeners = new Set();
-let themeMode = readThemeMode();
 
-function readThemeMode() {
-  try {
-    const v = localStorage.getItem(THEME_KEY);
-    if (THEMES.includes(v)) return v;
-  } catch (e) { /* 无本地存储时退回跟随系统 */ }
-  return 'system';
-}
-function prefersDark() {
-  return typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
-}
-export function resolveTheme(mode = themeMode) {
-  return mode === 'system' ? (prefersDark() ? 'dark' : 'light') : mode;
-}
-export function applyTheme() {
-  if (typeof document !== 'undefined') document.documentElement.setAttribute('data-theme', resolveTheme());
+function applyThemeAttr(theme) {
+  if (typeof document !== 'undefined') document.documentElement.setAttribute('data-theme', theme);
 }
 export function initTheme() {
-  applyTheme();
-  if (typeof matchMedia === 'function') {
-    const mq = matchMedia('(prefers-color-scheme: dark)');
-    if (mq && mq.addEventListener) {
-      mq.addEventListener('change', () => {
-        if (themeMode === 'system') { applyTheme(); emitTheme(); }
-      });
-    }
-  }
-  return themeMode;
+  let theme = 'atlas';
+  try {
+    const v = localStorage.getItem(THEME_KEY);
+    if (THEMES.includes(v)) theme = v;
+  } catch (e) { /* 默认图册 */ }
+  applyThemeAttr(theme);
+  return theme;
 }
-export function getThemeMode() { return themeMode; }
-export function getResolvedTheme() { return resolveTheme(); }
-export function cycleTheme() {
-  themeMode = THEMES[(THEMES.indexOf(themeMode) + 1) % THEMES.length];
-  try { localStorage.setItem(THEME_KEY, themeMode); } catch (e) { /* 存不进去不影响本次会话 */ }
-  applyTheme();
-  emitTheme();
-  return themeMode;
+export function setTheme(theme) {
+  if (!THEMES.includes(theme)) return;
+  try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* 本次会话生效 */ }
+  applyThemeAttr(theme);
+  getState().theme = theme;
+  for (const fn of themeListeners) fn(theme);
+  notify();
 }
 export function subscribeTheme(fn) {
   themeListeners.add(fn);
   return () => themeListeners.delete(fn);
 }
-function emitTheme() { for (const fn of themeListeners) fn(themeMode); }
-export function nextMode(mode) { return mode === 'defense' ? 'lab' : 'defense'; }
+export function setLocaleAction(loc) {
+  setLocale(loc);
+  getState().locale = getLocale();
+  notify();
+}
 
 // createSimLoop：按固定 tick 率推进暴雨演进，每帧最多追 4 步，done 时停表。
-export function createSimLoop({ getSim, stepSim, onTick }) {
+export function createSimLoop({ getSim: gs, stepSim, onTick }) {
   let rafId = 0;
   let lastTs = 0;
   let acc = 0;
@@ -67,7 +57,7 @@ export function createSimLoop({ getSim, stepSim, onTick }) {
     rafId = 0;
   }
   function frame(ts) {
-    const sim = getSim();
+    const sim = gs();
     if (!sim || !sim.running) { rafId = 0; return; }
     const dt = Math.min(0.25, Math.max(0, (ts - lastTs) / 1000));
     lastTs = ts;
@@ -92,26 +82,27 @@ export function createSimLoop({ getSim, stepSim, onTick }) {
 export function selectLandform(id) {
   const sim = getSim();
   if (!sim || !sim.scenario.free) return;
-  resetTransient();
-  switchLandform(sim, id);
-  markLandformVisited(id);
-  const st = getState();
-  st.brush = null;
-  st.result = null;
-  syncSim();
-  notify();
+  switchLandformAction(id);
 }
-
+export function selectPart(id) {
+  const sim = getSim();
+  if (!sim || !sim.scenario.free || !id) return;
+  switchLandformAction(id);
+}
+export function selectDuneKind(kind) {
+  const sim = getSim();
+  if (!sim || !sim.scenario.free) return;
+  switchLandformAction('dune', sim.seed, { duneKind: kind });
+}
+export function toggleSinglePeak() {
+  const sim = getSim();
+  if (!sim || !sim.scenario.free) return;
+  switchLandformAction('volcano', sim.seed, { forbidSidePeak: !(sim.forbidSidePeak !== false) });
+}
 export function randomizeSeed() {
   const sim = getSim();
   if (!sim || !sim.scenario.free) return;
-  resetTransient();
-  switchLandform(sim, sim.landformId, 1 + Math.floor(Math.random() * 999999));
-  const st = getState();
-  st.brush = null;
-  st.result = null;
-  syncSim();
-  notify();
+  switchLandformAction(sim.landformId, 1 + Math.floor(Math.random() * 999999));
 }
 
 export function setVE(v) {
@@ -150,17 +141,22 @@ export function setWeather(patch) {
   notify();
 }
 export function setSunHour(h) {
-  const st = getState();
-  st.sunHour = Math.max(5, Math.min(20, Number(h) || 12));
+  getState().sunHour = Math.max(5, Math.min(20, Number(h) || 12));
   notify();
 }
 export function setSculptRadius(t) {
-  const st = getState();
-  st.sculptRadius = Math.max(0, Math.min(2, Number(t) | 0));
+  getState().sculptRadius = Math.max(0, Math.min(2, Number(t) | 0));
   notify();
 }
-export function setDrawerTab(tab) { getState().drawerTab = tab; notify(); }
+export function setViewMode(mode) { getState().viewMode = mode | 0; notify(); }
 export function setOverlayOption(key, val) { getState()[key] = val; notify(); }
+export function setProfileMode(mode) { getState().profileMode = mode; notify(); }
+export function setContourOpt(key, val) {
+  const st = getState();
+  st.contourOpt = { ...st.contourOpt, [key]: val };
+  notify();
+}
+
 export function setProfile(a, b) {
   const st = getState();
   st.profile = { a: a || st.profile.a, b: b || st.profile.b };
@@ -168,9 +164,11 @@ export function setProfile(a, b) {
 }
 export function beginProfilePick() {
   const st = getState();
+  openWindow('profile');
   st.profileOpen = true;
   st.profilePick = 'a';
   st.brush = null;
+  st.measureMode = false;
   notify();
 }
 export function pickProfileCell(i, j) {
@@ -192,26 +190,115 @@ export function clearProfilePick() {
   const st = getState();
   if (st.profilePick) { st.profilePick = null; notify(); }
 }
+
+export function toggleMeasure() {
+  const st = getState();
+  st.measureMode = !st.measureMode;
+  st.measureA = null;
+  st.measureB = null;
+  if (st.measureMode) { st.brush = null; st.profilePick = null; st.boreholePick = false; }
+  notify();
+}
+export function measurePick(i, j) {
+  const sim = getSim();
+  const st = getState();
+  if (!sim || !st.measureMode) return;
+  const pt = sim.grid.toWorld(i, j);
+  if (!st.measureA) st.measureA = pt;
+  else if (!st.measureB) st.measureB = pt;
+  else { st.measureA = pt; st.measureB = null; }
+  notify();
+}
+export function toggleBoreholePick() {
+  const st = getState();
+  const next = !st.boreholePick;
+  st.boreholePick = next;
+  if (next) { st.brush = null; st.measureMode = false; st.profilePick = null; openWindow('borehole'); }
+  notify();
+}
+export function setBorehole(i, j) {
+  const st = getState();
+  st.borehole = { i, j };
+  st.boreholePick = false;
+  notify();
+}
 export function setHoverHouse(info) {
   const st = getState();
   const cur = st.hoverHouse;
   if (!info && !cur) return;
-  if (info && cur && info.n === cur.n && Math.abs(info.deposit - cur.deposit) < 0.005 &&
-    info.damaged === cur.damaged && info.evacuated === cur.evacuated) return;
+  if (info && cur && info.n === cur.n && Math.abs(info.deposit - cur.deposit) < 0.005
+    && info.damaged === cur.damaged && info.relocated === cur.relocated) return;
   st.hoverHouse = info;
   notify();
 }
-export function cycleThemeAction() {
+
+export function setCamera(preset) {
   const st = getState();
-  st.themeMode = cycleTheme();
+  st.camPreset = preset;
+  st.camSeq = (st.camSeq || 0) + 1;
   notify();
 }
-export function toggleMode() {
-  selectScenario(nextMode(getState().mode) === 'lab' ? 'free_sandbox' : 'zhejiang_hill');
-}
-export function cycleLocaleAction() {
-  cycleLocale();
+export function toggleAutoOrbit() {
   const st = getState();
-  st.locale = getLocale();
+  st.autoOrbit = !st.autoOrbit;
   notify();
+}
+
+export function startLecture() {
+  const st = getState();
+  st.lectureOpen = true;
+  st.lectureStep = 0;
+  applyLectureStep(0);
+  notify();
+}
+export function setLectureStep(n) {
+  const st = getState();
+  st.lectureStep = Math.max(0, Math.min(6, n));
+  applyLectureStep(st.lectureStep);
+  notify();
+}
+export function exitLecture() {
+  getState().lectureOpen = false;
+  notify();
+}
+function applyLectureStep(step) {
+  const st = getState();
+  const sim = getSim();
+  st.viewMode = 0;
+  st.showParts = false;
+  if (step === 0) {
+    setCamera('top');
+    if (sim) simSetVE(sim, 0.35);
+    openWindow('contour2d');
+    st.showContours = true;
+  } else if (step === 1) {
+    setCamera('persp');
+    if (sim) simSetVE(sim, defaultVEFor(sim.landformId));
+  } else if (step === 2) {
+    st.viewMode = 2;
+    openWindow('inspector');
+  } else if (step === 3) {
+    st.viewMode = 4;
+    st.showHachure = true;
+    st.showParts = true;
+    openWindow('contour2d');
+  } else if (step === 4) {
+    openWindow('profile');
+    setCamera('profile');
+  } else if (step === 5) {
+    st.viewMode = 1;
+    openWindow('threshold');
+    setCamera('village');
+  } else if (step === 6) {
+    setCamera('persp');
+  }
+  syncSim();
+}
+export function openModal(name) { getState().modal = name; notify(); }
+export function closeModal() { getState().modal = null; notify(); }
+export function demoLandform(id) {
+  if (getState().mode !== 'lab') selectScenario('free_sandbox');
+  switchLandformAction(id);
+  getState().showParts = true;
+  closeModal();
 }

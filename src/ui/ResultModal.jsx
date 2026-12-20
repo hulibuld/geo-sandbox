@@ -1,109 +1,86 @@
-import { useEffect, useRef } from 'preact/hooks';
+// src/ui/ResultModal.jsx —— 灾情复盘弹层：评级/星级、零干预基线、逐户死因、勋章与导出。
+import { useEffect } from 'preact/hooks';
+import { useStore } from '../store/hooks.js';
 import { scenarioById } from '../core/scenarios.js';
-import { BADGES, gradeResult, buildReportMarkdown, downloadReport } from '../core/assessment.js';
+import { gradeResult } from '../core/assessment.js';
 import { t } from '../i18n/index.js';
-import { resetScene, dismissResult } from '../store/sandboxStore.js';
+import { dismissResult, resetScene } from '../store/sandboxStore.js';
+import { exportHtml, exportPng, setCompareOpen } from '../store/geoActions.js';
 
-export default function ResultModal({ state }) {
-  const res = state.result;
-  const sc = scenarioById(state.scenarioId);
-  const focusRef = useRef(null);
-
+export default function ResultModal() {
+  const s = useStore();
   useEffect(() => {
-    if (focusRef.current) focusRef.current.focus();
-    const onKey = (e) => {
-      if (e.key === 'Escape') dismissResult();
-    };
+    if (!s.result) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') dismissResult(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
+  }, [!!s.result]);
+  const res = s.result;
   if (!res) return null;
+  const sc = scenarioById(s.scenarioId);
   const grade = gradeResult(res, res.budgetLeft, res.budgetMax);
-  const baseline = state.baseline;
-  const badges = state.badges || [];
-  const unlocked = state.newBadges || [];
-  const dmgHouses = (res.houses || []).filter((h) => h.damaged);
-  const exportMd = () => {
-    const md = buildReportMarkdown({
-      result: res,
-      baseline,
-      grade,
-      badges,
-      scenarioName: t(sc.i18nKey),
-      landformName: t('landform.' + res.landformId),
-      goalP: sc.goalDamageMaxPct,
-      dateStr: new Date().toISOString().slice(0, 10),
-    });
-    downloadReport(md, `geo-report-${res.scenarioId}-${res.rain}mm.md`);
-  };
+  const works = res.works || { forest: 0, ditch: 0, wall: 0 };
+  const rows = (res.houses || []).filter((h) => h.damaged || h.relocated);
   return (
-    <div class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="result-title">
-      <div class="modal-card panel-box">
-        <h2 id="result-title">{t('result.title')}</h2>
-        <p class="result-sub">{t(sc.i18nKey)}</p>
-        <div class={'grade-box grade-' + grade}>
-          <span class="grade-label">{t('result.gradeLabel')}</span>
-          <strong class="grade-letter">{grade}</strong>
-          <span class="grade-text">{t('result.grade.' + grade)}</span>
+    <div class="modal-mask" role="dialog" aria-modal="true" aria-label={t('result.title')} onClick={(e) => { if (e.target === e.currentTarget) dismissResult(); }}>
+      <div class="modal-card modal-result">
+        <header class="modal-head">
+          <h2>{t('result.title')} · {t(sc.i18nKey)}</h2>
+          <button type="button" class="icon-btn" aria-label={t('win.close')} onClick={dismissResult}>×</button>
+        </header>
+        <div class="result-hero">
+          <div class={`grade grade-${grade.grade}`}>
+            <strong>{grade.grade}</strong>
+            <span>{t('result.grade.' + grade.grade)}</span>
+            <em>{'★'.repeat(grade.stars)}{'☆'.repeat(3 - grade.stars)}</em>
+          </div>
+          <div class="result-kpis">
+            <div><b>{res.damaged}</b> / {res.total}<span>{t('dock.damaged', { n: '' })}</span></div>
+            <div><b>{res.relocated || 0}</b><span>{t('dock.relocated', { n: '' })}</span></div>
+            <div><b>{Math.round(res.slideVolumeM3 || 0)}</b> m³<span>{t('compare.volume')}</span></div>
+            <div><b>{works.forest}</b> / {works.ditch} / {works.wall}<span>{t('compare.works')}</span></div>
+          </div>
         </div>
-        <dl class="result-stats">
-          <div>
-            <dt>{t('hud.safe', { n: res.safe })}</dt>
-            <dd>{t('hud.damaged', { n: res.damaged })} · {t('hud.evacuated', { n: res.evacuated })}</dd>
-          </div>
-          <div>
-            <dt>{t('result.volume', { v: Math.round(res.volumeM3) })}</dt>
-            <dd>{t('readout.meanFos')} {Number(res.meanFos).toFixed(2)}</dd>
-          </div>
-        </dl>
-        {res.goalPass != null && (
-          <p class={'goal' + (res.goalPass ? ' is-pass' : ' is-fail')}>
-            {t(res.goalPass ? 'result.goalPass' : 'result.goalFail', { p: sc.goalDamageMaxPct })}
-          </p>
-        )}
-        <p class="baseline-line">
-          {baseline
-            ? t('result.baseline', { d: baseline.damaged, v: Math.round(baseline.volumeM3) })
+        <p class="result-goal">
+          {res.goalPass === true ? t('result.goalPass', { p: sc.goalDamageMaxPct })
+            : res.goalPass === false ? t('result.goalFail', { p: sc.goalDamageMaxPct })
+              : ''}
+        </p>
+        <p class="result-base">
+          {s.baseline ? t('result.baseline', { d: s.baseline.damaged, v: Math.round(s.baseline.slideVolumeM3 || 0) })
             : t('result.baselinePending')}
         </p>
-        <div class="house-detail">
-          <h3>{t('result.houseDetails')}</h3>
-          {dmgHouses.length ? (
+        <p class="result-conclusion">{t(sc.conclusionKey)}</p>
+        {rows.length > 0 && (
+          <div class="result-houses">
+            <h3>{t('result.houses')}</h3>
             <ul>
-              {dmgHouses.map((h) => (
-                <li key={h.n}>{t('result.houseLine', { n: h.n, d: h.deposit.toFixed(2) })}</li>
+              {rows.map((h) => (
+                <li key={h.n}>
+                  #{h.n} {h.relocated ? t('pos.new') : t('pos.orig')}
+                  {' · '}{t('cause.' + h.damageCause)}
+                  {h.damaged ? ` · ${Number(h.damageMetric || 0).toFixed(2)} m` : ''}
+                </li>
               ))}
             </ul>
-          ) : (
-            <p>{t('result.noDamage')}</p>
-          )}
-        </div>
-        <div class="badge-box">
+          </div>
+        )}
+        <div class="result-badges">
           <h3>{t('result.badges')}</h3>
           <div class="badge-row">
-            {BADGES.map((b) => (
-              <span key={b} class={'badge-chip' + (badges.includes(b) ? ' is-on' : '')}>
-                {t('badge.' + b)}
-              </span>
-            ))}
+            {(s.badges || []).map((b) => <span key={b} class="badge">{t('badge.' + b)}</span>)}
+            {(s.badges || []).length === 0 && <span class="muted">—</span>}
           </div>
-          {unlocked.length > 0 && (
-            <p class="new-badge">
-              {t('result.newBadges', { list: unlocked.map((b) => t('badge.' + b)).join(' · ') })}
-            </p>
+          {(s.newBadges || []).length > 0 && (
+            <p class="result-new">{t('result.newBadges', { list: s.newBadges.map((b) => t('badge.' + b)).join(' / ') })}</p>
           )}
         </div>
-        <p class="conclusion">{t(sc.conclusionKey)}</p>
-        <div class="modal-actions">
-          <button type="button" class="btn-mech is-primary" ref={focusRef} onClick={() => resetScene()}>
-            {t('result.again')}
-          </button>
-          <button type="button" class="btn-mech" onClick={exportMd}>{t('result.export')}</button>
-          <button type="button" class="btn-mech" onClick={() => dismissResult()}>
-            {t('drawer.close')}
-          </button>
-        </div>
+        <footer class="modal-actions">
+          <button type="button" class="btn" onClick={() => { dismissResult(); setCompareOpen(true); }}>{t('result.compare')}</button>
+          <button type="button" class="btn" onClick={() => exportPng()}>{t('result.exportPng')}</button>
+          <button type="button" class="btn" onClick={() => exportHtml()}>{t('result.exportHtml')}</button>
+          <button type="button" class="btn btn-primary" onClick={() => { dismissResult(); resetScene(); }}>{t('result.again')}</button>
+        </footer>
       </div>
     </div>
   );

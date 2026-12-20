@@ -1,283 +1,289 @@
-// src/scene/PropsLayer.js —— InstancedMesh 参照物：松树、村落民居、挡土墙、搬迁标旗与动效。
+// src/scene/PropsLayer.js —— 红瓦白墙民居 2.2×、旧址残框与搬迁弧线、三层树冠、U 形沟衬、扶壁挡墙。
 import {
-  Group,
-  InstancedMesh,
-  MeshLambertMaterial,
-  CylinderGeometry,
-  ConeGeometry,
-  BoxGeometry,
-  DynamicDrawUsage,
-  Object3D,
-  Color,
+  Group, InstancedMesh, BoxGeometry, CylinderGeometry, ConeGeometry,
+  MeshStandardMaterial, MeshBasicMaterial, Object3D, Color, Vector3,
+  BufferGeometry, Float32BufferAttribute, Line, LineBasicMaterial,
 } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { heightToY } from './TerrainMesh.js';
+import { layoutCells } from './houseLayout.js';
 
-const TREE_MAX = 800;
-const WALL_MAX = 900;
-const HOUSE_MAX = 20;
-const TREE_HEX = [0x275b34, 0x32703d, 0x1f4c2c];
-const HOUSE_HEX = [0xe8e4da, 0xd9d2c3, 0xd8c3a5];
-const FLASH_HEX = [0xe84141, 0xff8a3d];
-const FINAL_DMG = new Color(0x8f2a2a);
-const TREE_COLORS = TREE_HEX.map((h) => new Color(h));
-const HOUSE_COLORS = HOUSE_HEX.map((h) => new Color(h));
-const FLASH_COLORS = FLASH_HEX.map((h) => new Color(h));
+const MAX_HOUSES = 28;
+const MAX_TREES = 420;
+const MAX_DITCH = 280;
+const MAX_WALL = 220;
+const ROOF_OK = new Color('#b23a2a');
+const ROOF_BAD = new Color('#3b2a25');
+const LEAF_A = new Color('#2f6b2c');
+const LEAF_B = new Color('#4f8a36');
+const LEAF_C = new Color('#6d9a3f');
 
-function hash01(k, salt) {
-  let x = (Math.imul(k, 374761393) + Math.imul(salt, 668265263)) >>> 0;
-  x = Math.imul(x ^ (x >>> 13), 1274126177) >>> 0;
-  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+function inst(geo, mat, count) {
+  const m = new InstancedMesh(geo, mat, count);
+  m.count = 0;
+  m.frustumCulled = false;
+  return m;
+}
+function hash01(n) {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
 }
 
-function easeOutBack(x) {
-  const c1 = 1.70158;
-  const c3 = c1 + 1;
-  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
-}
-
-function makeTreeGeometry() {
-  const trunk = new CylinderGeometry(0.0045, 0.006, 0.032, 5);
-  trunk.translate(0, 0.016, 0);
-  const lower = new ConeGeometry(0.026, 0.062, 7);
-  lower.translate(0, 0.063, 0);
-  const upper = new ConeGeometry(0.017, 0.04, 6);
-  upper.translate(0, 0.104, 0);
-  return mergeGeometries([trunk, lower, upper]);
-}
-
-function makeHouseGeometry() {
-  const body = new BoxGeometry(0.0354, 0.0245, 0.0286);
-  body.translate(0, 0.0122, 0);
-  const roof = new ConeGeometry(0.0286, 0.0218, 4);
-  roof.rotateY(Math.PI / 4);
-  roof.translate(0, 0.0354, 0);
-  return mergeGeometries([body, roof]);
-}
-
-// 搬迁原址：浅灰虚框地基 + 垂直标杆 + 翠绿三角旗。
-function makeEvacBaseGeometry() {
-  const parts = [];
-  const S = 0.045;
-  const T = 0.004;
-  const L = 0.014;
-  const seg = (2 * S) / 3;
-  for (const z of [-S, S]) {
-    for (let t = 0; t < 3; t++) {
-      const g = new BoxGeometry(L, 0.003, T);
-      g.translate(-S + t * seg + (seg - L) / 2, 0.0015, z);
-      parts.push(g);
-    }
-  }
-  for (const x of [-S, S]) {
-    for (let t = 0; t < 3; t++) {
-      const g = new BoxGeometry(T, 0.003, L);
-      g.translate(x, 0.0015, -S + t * seg + (seg - L) / 2);
-      parts.push(g);
-    }
-  }
-  return mergeGeometries(parts);
-}
-
-function makeEvacFlagGeometry() {
-  const pole = new CylinderGeometry(0.003, 0.003, 0.11, 5);
-  pole.translate(0, 0.055, 0);
-  const flag = new ConeGeometry(0.016, 0.036, 3);
-  flag.rotateZ(-Math.PI / 2);
-  flag.translate(0.022, 0.096, 0);
-  return mergeGeometries([pole, flag]);
-}
-
-export function createPropsLayer() {
+export function createPropsLayer(scene) {
   const group = new Group();
-  const treeGeo = makeTreeGeometry();
-  const houseGeo = makeHouseGeometry();
-  const wallGeo = new BoxGeometry(0.056, 0.034, 0.024);
-  wallGeo.translate(0, 0.017, 0);
-  const evacBaseGeo = makeEvacBaseGeometry();
-  const evacFlagGeo = makeEvacFlagGeometry();
-
-  const treeMat = new MeshLambertMaterial({ color: 0xffffff });
-  const houseMat = new MeshLambertMaterial({ color: 0xffffff });
-  const wallMat = new MeshLambertMaterial({ color: 0x9aa1a8 });
-  const evacBaseMat = new MeshLambertMaterial({ color: 0xb9bec4 });
-  const evacFlagMat = new MeshLambertMaterial({ color: 0x2fa35a });
-
-  const trees = new InstancedMesh(treeGeo, treeMat, TREE_MAX);
-  const houses = new InstancedMesh(houseGeo, houseMat, HOUSE_MAX);
-  const walls = new InstancedMesh(wallGeo, wallMat, WALL_MAX);
-  const evacBase = new InstancedMesh(evacBaseGeo, evacBaseMat, HOUSE_MAX);
-  const evacFlag = new InstancedMesh(evacFlagGeo, evacFlagMat, HOUSE_MAX);
-  for (const m of [trees, houses, walls, evacBase, evacFlag]) {
-    m.instanceMatrix.setUsage(DynamicDrawUsage);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    m.count = 0;
-    m.frustumCulled = false;
-    group.add(m);
-  }
-
+  scene.add(group);
   const dummy = new Object3D();
-  const bornT = new Map();
-  const bornW = new Map();
-  const dmgAt = new Map();
-  let lastV = -1;
-  let lastS = -1;
-  let animSettled = true;
+  const whiteMat = new MeshStandardMaterial({ color: '#f0eadc', roughness: 0.92 });
+  const roofMat = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.78 });
+  const stoneMat = new MeshStandardMaterial({ color: '#8d8579', roughness: 0.95 });
+  const ghostMat = new MeshBasicMaterial({ color: '#5b7c99', transparent: true, opacity: 0.3, depthWrite: false });
+  const leafMat = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.88 });
+  const trunkMat = new MeshStandardMaterial({ color: '#5a4632', roughness: 0.95 });
+  const concMat = new MeshStandardMaterial({ color: '#cfc9bc', roughness: 0.9 });
+  const waterMat = new MeshStandardMaterial({ color: '#3f7fb5', roughness: 0.25, metalness: 0.1 });
+  const wallMat = new MeshStandardMaterial({ color: '#b79c74', roughness: 0.92 });
+  const capMat = new MeshStandardMaterial({ color: '#9a835f', roughness: 0.9 });
 
-  function wallYaw(grid, k) {
+  const wallGeo = new BoxGeometry(0.072, 0.044, 0.056); wallGeo.translate(0, 0.022, 0);
+  const roofGeo = new BoxGeometry(0.088, 0.036, 0.07); roofGeo.translate(0, 0.062, 0);
+  const baseGeo = new BoxGeometry(0.078, 0.062, 0.062); baseGeo.translate(0, -0.016, 0);
+  const ghostGeo = new BoxGeometry(0.078, 0.072, 0.062); ghostGeo.translate(0, 0.036, 0);
+  const walls = inst(wallGeo, whiteMat, MAX_HOUSES);
+  const roofs = inst(roofGeo, roofMat, MAX_HOUSES);
+  const bases = inst(baseGeo, stoneMat, MAX_HOUSES);
+  const ghosts = inst(ghostGeo, ghostMat, MAX_HOUSES);
+  group.add(walls, roofs, bases, ghosts);
+
+  const trunkGeo = new CylinderGeometry(0.008, 0.012, 0.05, 6); trunkGeo.translate(0, 0.025, 0);
+  const c1Geo = new ConeGeometry(0.05, 0.085, 8); c1Geo.translate(0, 0.085, 0);
+  const c2Geo = new ConeGeometry(0.038, 0.07, 8); c2Geo.translate(0, 0.132, 0);
+  const c3Geo = new ConeGeometry(0.026, 0.056, 8); c3Geo.translate(0, 0.172, 0);
+  const trunks = inst(trunkGeo, trunkMat, MAX_TREES);
+  const c1 = inst(c1Geo, leafMat, MAX_TREES);
+  const c2 = inst(c2Geo, leafMat, MAX_TREES);
+  const c3 = inst(c3Geo, leafMat, MAX_TREES);
+  group.add(trunks, c1, c2, c3);
+
+  const dBaseGeo = new BoxGeometry(0.046, 0.01, 0.052); dBaseGeo.translate(0, 0.005, 0);
+  const dWallAGeo = new BoxGeometry(0.046, 0.02, 0.008); dWallAGeo.translate(0, 0.016, 0.022);
+  const dWallBGeo = new BoxGeometry(0.046, 0.02, 0.008); dWallBGeo.translate(0, 0.016, -0.022);
+  const dWaterGeo = new BoxGeometry(0.03, 0.004, 0.052); dWaterGeo.translate(0, 0.012, 0);
+  const dBase = inst(dBaseGeo, concMat, MAX_DITCH);
+  const dWallA = inst(dWallAGeo, concMat, MAX_DITCH);
+  const dWallB = inst(dWallBGeo, concMat, MAX_DITCH);
+  const dWater = inst(dWaterGeo, waterMat, MAX_DITCH);
+  group.add(dBase, dWallA, dWallB, dWater);
+
+  const wBodyGeo = new BoxGeometry(0.058, 0.038, 0.026); wBodyGeo.translate(0, 0.019, 0);
+  const wCapGeo = new BoxGeometry(0.064, 0.008, 0.032); wCapGeo.translate(0, 0.042, 0);
+  const wButtGeo = new BoxGeometry(0.018, 0.032, 0.04); wButtGeo.translate(0, 0.016, 0.026);
+  const wBody = inst(wBodyGeo, wallMat, MAX_WALL);
+  const wCap = inst(wCapGeo, capMat, MAX_WALL);
+  const wButt = inst(wButtGeo, wallMat, MAX_WALL);
+  group.add(wBody, wCap, wButt);
+
+  const arcs = new Group();
+  group.add(arcs);
+  let arcSig = '';
+  let sig = '';
+
+  function downhillAngle(grid, i, j) {
     const N = grid.N;
-    const i = k % N;
-    const j = (k / N) | 0;
-    const i0 = i > 0 ? k - 1 : k;
-    const i1 = i < N - 1 ? k + 1 : k;
-    const j0 = j > 0 ? k - N : k;
-    const j1 = j < N - 1 ? k + N : k;
-    const si = i1 - i0 || 1;
-    const sj = j1 - j0 || 1;
-    const data = grid.data;
-    const gx = (data[i1] - data[i0]) / (si * grid.cellM);
-    const gz = -(data[j1] - data[j0]) / (sj * grid.cellM);
-    if (Math.abs(gx) + Math.abs(gz) < 1e-6) return 0;
-    return Math.atan2(-gx, -gz);
+    const i0 = i > 0 ? i - 1 : i;
+    const i1 = i < N - 1 ? i + 1 : i;
+    const j0 = j > 0 ? j - 1 : j;
+    const j1 = j < N - 1 ? j + 1 : j;
+    const dzdx = grid.data[j * N + i1] - grid.data[j * N + i0];
+    const dzdy = grid.data[j1 * N + i] - grid.data[j0 * N + i];
+    return Math.atan2(-dzdx, dzdy);
   }
 
+  function updateArcs(sim, cellY, grid, cur, org) {
+    const rel = [];
+    sim.houses.forEach((h, idx) => { if (h.relocated) rel.push(idx); });
+    const nextSig = rel.map((idx) => `${org[idx].vk}>${cur[idx].vk}`).join(';');
+    if (nextSig === arcSig) return;
+    arcSig = nextSig;
+    while (arcs.children.length) {
+      const c = arcs.children.pop();
+      c.geometry.dispose();
+      c.material.dispose();
+    }
+    for (const idx of rel) {
+      const ox = org[idx].vx;
+      const oy = org[idx].vy;
+      const yo = cellY(org[idx].vk) + 0.06;
+      const yn = cellY(cur[idx].vk) + 0.06;
+      const pts = [];
+      for (let q = 0; q <= 18; q++) {
+        const t = q / 18;
+        const x = ox + (cur[idx].vx - ox) * t;
+        const y = oy + (cur[idx].vy - oy) * t;
+        const lift = Math.sin(Math.PI * t) * 0.3;
+        const yy = yo + (yn - yo) * t + lift;
+        pts.push(new Vector3(x, yy, -y));
+      }
+      const geo = new BufferGeometry().setFromPoints(pts);
+      const line = new Line(geo, new LineBasicMaterial({ color: '#1d64d8', transparent: true, opacity: 0.9 }));
+      arcs.add(line);
+    }
+  }
+
+  // update：仅在仿真版本、垂直夸大或民居状态变化时重算实例矩阵。
   function update(sim, state, nowSec, terrain) {
-    const changed = sim.version !== lastV || sim.steps !== lastS;
-    if (!changed && animSettled) return;
-    lastV = sim.version;
-    lastS = sim.steps;
-    let maxEnd = 0;
-    const N = sim.grid.N;
-    const datum = sim.datum != null ? sim.datum : sim.grid.min;
-    const ve = sim.ve || 1;
-    const data = sim.workGrid ? sim.workGrid.data : sim.grid.data;
-    const cellY = (k) => (terrain ? terrain.heightAtCell(k) : heightToY(data[k], datum, ve));
+    const dmg = sim.houses.map((h) => (h.damaged ? 1 : 0) + (h.relocated ? 2 : 0)).join('');
+    const nextSig = `${sim.version}|${sim.ve}|${sim.grid.N}|${dmg}|${state.showBase}`;
+    if (nextSig === sig) return;
+    sig = nextSig;
+    const grid = sim.grid;
+    const N = grid.N;
+    const cellY = (k) => (terrain ? terrain.heightAtCell(k) : heightToY(grid.data[k], sim.datum, sim.ve));
+    // 民居落位取屋基足迹内最高地表，避免 2.2× 民居在缓坡/阶地上被上坡侧地形埋住。
+    const footY = (k) => {
+      const ci = k % N;
+      const cj = (k / N) | 0;
+      let m = cellY(k);
+      for (let dj = -2; dj <= 2; dj++) {
+        const nj = Math.max(0, Math.min(N - 1, cj + dj));
+        for (let di = -2; di <= 2; di++) {
+          const ni = Math.max(0, Math.min(N - 1, ci + di));
+          const v = cellY(nj * N + ni);
+          if (v > m) m = v;
+        }
+      }
+      return m;
+    };
+
+    let hi = 0;
+    let gi = 0;
+    const cur = layoutCells(grid, sim.houses.map((h) => h.k));
+    const org = layoutCells(grid, sim.houses.map((h) => (h.relocated ? h.origJ * N + h.origI : h.k)));
+    for (const h of sim.houses) {
+      const vp = cur[hi];
+      const y = footY(vp.vk);
+      dummy.position.set(vp.vx, y, -vp.vy);
+      dummy.rotation.set(0, (h.id % 7) * 0.12 - 0.36, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      walls.setMatrixAt(hi, dummy.matrix);
+      bases.setMatrixAt(hi, dummy.matrix);
+      if (h.damaged) {
+        dummy.position.set(vp.vx + 0.006, y + 0.004, -vp.vy + 0.004);
+        dummy.rotation.set(0.16, dummy.rotation.y, 0.22);
+        dummy.updateMatrix();
+      }
+      roofs.setMatrixAt(hi, dummy.matrix);
+      roofs.setColorAt(hi, h.damaged ? ROOF_BAD : ROOF_OK);
+      hi++;
+      if (h.relocated) {
+        const op = org[hi - 1];
+        const yo = footY(op.vk);
+        dummy.position.set(op.vx, yo, -op.vy);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        ghosts.setMatrixAt(gi++, dummy.matrix);
+      }
+    }
+    walls.count = hi;
+    roofs.count = hi;
+    bases.count = hi;
+    ghosts.count = gi;
+    walls.instanceMatrix.needsUpdate = true;
+    roofs.instanceMatrix.needsUpdate = true;
+    bases.instanceMatrix.needsUpdate = true;
+    ghosts.instanceMatrix.needsUpdate = true;
+    if (roofs.instanceColor) roofs.instanceColor.needsUpdate = true;
 
     let ti = 0;
-    const centers = sim.int.treeCenter || sim.int.veg;
-    for (let k = 0; k < centers.length && ti < TREE_MAX; k++) {
-      if (!centers[k]) continue;
+    for (let k = 0; k < sim.int.treeCenter.length && ti < MAX_TREES; k++) {
+      if (!sim.int.treeCenter[k]) continue;
       const i = k % N;
       const j = (k / N) | 0;
-      const [wx, wy] = sim.grid.toWorld(i, j);
-      let born = bornT.get(k);
-      if (born === undefined) {
-        born = nowSec;
-        bornT.set(k, born);
-      }
-      const age = nowSec - born;
-      let sc = 0.75 + hash01(k, 5) * 0.5;
-      if (age < 0.35) {
-        sc *= easeOutBack(Math.max(0, age) / 0.35);
-        maxEnd = Math.max(maxEnd, born + 0.35);
-      }
-      dummy.position.set(wx, cellY(k), -wy);
-      dummy.rotation.set(0, hash01(k, 9) * 6.28, 0);
+      const [wx, wy] = grid.toWorld(i, j);
+      const h1 = hash01(k);
+      const h2 = hash01(k + 77);
+      const sc = 0.82 + h1 * 0.42;
+      dummy.position.set(wx + (h1 - 0.5) * 0.03, cellY(k), -wy + (h2 - 0.5) * 0.03);
+      dummy.rotation.set(0, h1 * 6.28, 0);
       dummy.scale.set(sc, sc, sc);
       dummy.updateMatrix();
-      trees.setMatrixAt(ti, dummy.matrix);
-      trees.setColorAt(ti, TREE_COLORS[Math.floor(hash01(k, 3) * 3) % 3]);
+      trunks.setMatrixAt(ti, dummy.matrix);
+      c1.setMatrixAt(ti, dummy.matrix);
+      c2.setMatrixAt(ti, dummy.matrix);
+      c3.setMatrixAt(ti, dummy.matrix);
+      const col = h1 < 0.34 ? LEAF_A : h1 < 0.68 ? LEAF_B : LEAF_C;
+      c1.setColorAt(ti, col);
+      c2.setColorAt(ti, col);
+      c3.setColorAt(ti, col);
       ti++;
     }
-    trees.count = ti;
-    trees.instanceMatrix.needsUpdate = true;
-    if (trees.instanceColor) trees.instanceColor.needsUpdate = true;
+    trunks.count = ti;
+    c1.count = ti;
+    c2.count = ti;
+    c3.count = ti;
+    trunks.instanceMatrix.needsUpdate = true;
+    c1.instanceMatrix.needsUpdate = true;
+    c2.instanceMatrix.needsUpdate = true;
+    c3.instanceMatrix.needsUpdate = true;
+    if (c1.instanceColor) c1.instanceColor.needsUpdate = true;
+    if (c2.instanceColor) c2.instanceColor.needsUpdate = true;
+    if (c3.instanceColor) c3.instanceColor.needsUpdate = true;
 
-    const hs = sim.houses;
-    let ei = 0;
-    for (let idx = 0; idx < hs.length && idx < HOUSE_MAX; idx++) {
-      const h = hs[idx];
-      const y = cellY(h.k);
-      const yaw = (hash01(h.k, 7) - 0.5) * 0.87;
-      if (h.evacuated) {
-        dmgAt.delete(h.k);
-        dummy.position.set(h.x, y, -h.y);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(0, 0, 0);
-        dummy.updateMatrix();
-        houses.setMatrixAt(idx, dummy.matrix);
-        dummy.position.set(h.x, y, -h.y);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        evacBase.setMatrixAt(ei, dummy.matrix);
-        evacFlag.setMatrixAt(ei, dummy.matrix);
-        ei++;
-      } else if (h.damaged) {
-        let at = dmgAt.get(h.k);
-        if (at === undefined) {
-          at = nowSec;
-          dmgAt.set(h.k, at);
-        }
-        const age = nowSec - at;
-        const p = Math.min(1, Math.max(0, age) / 0.5);
-        const e = p * p * (3 - 2 * p);
-        const jit = age < 0.3 ? Math.sin(age * 80) * 0.06 * (1 - age / 0.3) : 0;
-        dummy.position.set(h.x, y - 0.008 * e, -h.y);
-        dummy.rotation.set(0.35 * e + jit, yaw, 0.42 * e + jit);
-        dummy.scale.set(1, 1, 1);
-        if (age < 0.5) {
-          houses.setColorAt(idx, FLASH_COLORS[Math.floor(age / 0.125) % 2]);
-          maxEnd = Math.max(maxEnd, at + 0.5);
-        } else {
-          houses.setColorAt(idx, FINAL_DMG);
-        }
-        dummy.updateMatrix();
-        houses.setMatrixAt(idx, dummy.matrix);
-      } else {
-        dmgAt.delete(h.k);
-        dummy.position.set(h.x, y, -h.y);
-        dummy.rotation.set(0, yaw, 0);
-        dummy.scale.set(1, 1, 1);
-        houses.setColorAt(idx, HOUSE_COLORS[Math.floor(hash01(h.k, 11) * 3) % 3]);
-        dummy.updateMatrix();
-        houses.setMatrixAt(idx, dummy.matrix);
-      }
-    }
-    houses.count = hs.length;
-    houses.instanceMatrix.needsUpdate = true;
-    if (houses.instanceColor) houses.instanceColor.needsUpdate = true;
-    evacBase.count = ei;
-    evacFlag.count = ei;
-    evacBase.instanceMatrix.needsUpdate = true;
-    evacFlag.instanceMatrix.needsUpdate = true;
-
-    let wi = 0;
-    const wall = sim.int.wall;
-    for (let k = 0; k < wall.length && wi < WALL_MAX; k++) {
-      if (!wall[k]) continue;
+    let di = 0;
+    for (let k = 0; k < sim.int.ditch.length && di < MAX_DITCH; k++) {
+      if (!sim.int.ditch[k]) continue;
       const i = k % N;
       const j = (k / N) | 0;
-      const [wx, wy] = sim.grid.toWorld(i, j);
-      let born = bornW.get(k);
-      if (born === undefined) {
-        born = nowSec;
-        bornW.set(k, born);
-      }
-      const age = nowSec - born;
-      let sc = 1;
-      if (age < 0.35) {
-        sc = easeOutBack(Math.max(0, age) / 0.35);
-        maxEnd = Math.max(maxEnd, born + 0.35);
-      }
+      const [wx, wy] = grid.toWorld(i, j);
       dummy.position.set(wx, cellY(k), -wy);
-      dummy.rotation.set(0, wallYaw(sim.grid, k), 0);
-      dummy.scale.set(sc, sc, sc);
+      dummy.rotation.set(0, downhillAngle(grid, i, j), 0);
+      dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      walls.setMatrixAt(wi, dummy.matrix);
+      dBase.setMatrixAt(di, dummy.matrix);
+      dWallA.setMatrixAt(di, dummy.matrix);
+      dWallB.setMatrixAt(di, dummy.matrix);
+      dWater.setMatrixAt(di, dummy.matrix);
+      di++;
+    }
+    dBase.count = di;
+    dWallA.count = di;
+    dWallB.count = di;
+    dWater.count = di;
+    dBase.instanceMatrix.needsUpdate = true;
+    dWallA.instanceMatrix.needsUpdate = true;
+    dWallB.instanceMatrix.needsUpdate = true;
+    dWater.instanceMatrix.needsUpdate = true;
+
+    let wi = 0;
+    for (let k = 0; k < sim.int.wall.length && wi < MAX_WALL; k++) {
+      if (!sim.int.wall[k]) continue;
+      const i = k % N;
+      const j = (k / N) | 0;
+      const [wx, wy] = grid.toWorld(i, j);
+      dummy.position.set(wx, cellY(k), -wy);
+      dummy.rotation.set(0, downhillAngle(grid, i, j), 0);
+      dummy.updateMatrix();
+      wBody.setMatrixAt(wi, dummy.matrix);
+      wCap.setMatrixAt(wi, dummy.matrix);
+      wButt.setMatrixAt(wi, dummy.matrix);
       wi++;
     }
-    walls.count = wi;
-    walls.instanceMatrix.needsUpdate = true;
+    wBody.count = wi;
+    wCap.count = wi;
+    wButt.count = wi;
+    wBody.instanceMatrix.needsUpdate = true;
+    wCap.instanceMatrix.needsUpdate = true;
+    wButt.instanceMatrix.needsUpdate = true;
 
-    animSettled = nowSec >= maxEnd;
+    updateArcs(sim, cellY, grid, cur, org);
   }
 
   function dispose() {
-    for (const g of [treeGeo, houseGeo, wallGeo, evacBaseGeo, evacFlagGeo]) g.dispose();
-    for (const m of [treeMat, houseMat, wallMat, evacBaseMat, evacFlagMat]) m.dispose();
-    for (const m of [trees, houses, walls, evacBase, evacFlag]) m.dispose();
+    scene.remove(group);
+    for (const m of [walls, roofs, bases, ghosts, trunks, c1, c2, c3, dBase, dWallA, dWallB, dWater, wBody, wCap, wButt]) {
+      m.geometry.dispose();
+    }
   }
 
-  return { group, update, dispose };
+  return { update, dispose, group };
 }

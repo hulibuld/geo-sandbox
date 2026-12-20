@@ -10,12 +10,12 @@ import {
 
 export const HEIGHT_SCALE = 2.5 / 2000;
 const XZ_HALF = 1;
+const SKIRT_BOTTOM = -0.14;
 
 // 高度换算唯一公式：固定 2.5 / 2000 只乘垂直夸大 ve，严禁再除以 metersPerUnit。
 export function heightToY(h, datum, ve = 1.0) {
   return Math.max(0, (h - datum) * HEIGHT_SCALE * ve);
 }
-
 function clampInt(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
@@ -50,7 +50,6 @@ function sampleGrid(data, N, fi, fj) {
   const r3 = catmull(data[j3 * N + i0], data[j3 * N + ia], data[j3 * N + ib], data[j3 * N + i3], ti);
   return catmull(r0, r1, r2, r3, tj);
 }
-
 export function createTerrainMesh(grid, material, initVE = 1.0) {
   const N = grid.N;
   // 粗栅格（129）渲染时做 2 倍双三次细分，消除折线感；257 栅格保持原分辨率。
@@ -122,8 +121,8 @@ export function createTerrainMesh(grid, material, initVE = 1.0) {
       const b = a + 1;
       const c = a + R;
       const d = c + 1;
-      indices[idx++] = a; indices[idx++] = c; indices[idx++] = b;
-      indices[idx++] = b; indices[idx++] = c; indices[idx++] = d;
+      indices[idx++] = a; indices[idx++] = b; indices[idx++] = c;
+      indices[idx++] = b; indices[idx++] = d; indices[idx++] = c;
     }
   }
   const sides = [
@@ -143,7 +142,7 @@ export function createTerrainMesh(grid, material, initVE = 1.0) {
       for (let b = 0; b < 2; b++) {
         const v = base + t * 2 + b;
         positions[v * 3] = x;
-        positions[v * 3 + 1] = b === 0 ? y : 0;
+        positions[v * 3 + 1] = b === 0 ? y : SKIRT_BOTTOM;
         positions[v * 3 + 2] = z;
         normals[v * 3] = side.n[0];
         normals[v * 3 + 1] = side.n[1];
@@ -293,9 +292,7 @@ export function createTerrainMesh(grid, material, initVE = 1.0) {
       }
     }
   }
-  function updateHeights(data, nextVE, protect) {
-    refreshGridHeights(data, nextVE, protect);
-  }
+  function updateHeights(data, nextVE, protect) { refreshGridHeights(data, nextVE, protect); }
   function updateAttributes(attrs) {
     const { moisture, hazard, veg, overlay, ditch } = attrs;
     if (moisture) resampleTo(moisture, aMoisture);
@@ -307,13 +304,14 @@ export function createTerrainMesh(grid, material, initVE = 1.0) {
       geometry.attributes[key].needsUpdate = true;
     }
   }
-  function setWireframe(on) {
-    wire.visible = !!on;
+  function setWireframe(on) { wire.visible = !!on; }
+  function setSkirtVisible(on) {
+    geometry.setDrawRange(0, on ? Infinity : topIndexCount);
   }
 
   function normalAt(k, out) {
-    const ri = Math.round((k % N) * scaleR);
-    const rj = Math.round(((k / N) | 0) * scaleR);
+    const ri = Math.min(R - 1, Math.round((k % N) / scaleR));
+    const rj = Math.min(R - 1, Math.round(((k / N) | 0) / scaleR));
     const p = (rj * R + ri) * 3;
     out[0] = normals[p];
     out[1] = normals[p + 1];
@@ -321,8 +319,9 @@ export function createTerrainMesh(grid, material, initVE = 1.0) {
   }
 
   function heightAtCell(k) {
-    const ri = Math.round((k % N) * scaleR);
-    const rj = Math.round(((k / N) | 0) * scaleR);
+    // 渲染高度：双三次细分后的顶点高度（R 顶点 = 逻辑格 / scaleR）
+    const ri = Math.min(R - 1, Math.round((k % N) / scaleR));
+    const rj = Math.min(R - 1, Math.round(((k / N) | 0) / scaleR));
     return positions[(rj * R + ri) * 3 + 1];
   }
 
@@ -345,6 +344,6 @@ export function createTerrainMesh(grid, material, initVE = 1.0) {
   refreshGridHeights(grid.data, ve);
   return {
     mesh, geometry, N, R, datum, updateHeights, updateAttributes,
-    setWireframe, normalAt, heightAtCell, cellOfPoint, dispose,
+    setWireframe, setSkirtVisible, normalAt, heightAtCell, cellOfPoint, dispose,
   };
 }

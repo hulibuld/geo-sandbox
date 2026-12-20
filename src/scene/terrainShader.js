@@ -1,180 +1,197 @@
-// src/scene/terrainShader.js —— 6 视图程序化 GLSL 地形着色器（凹凸法线 / 明渠 / FoS 等值线 / 风场）。
-import { ShaderMaterial, Vector3, Color, DoubleSide } from 'three';
+// src/scene/terrainShader.js —— 8 图层地貌着色器：真实地层、FoS、坡度、坡向、汇流、高程、气温、降水。
+import {
+  ShaderMaterial,
+  DataTexture,
+  RGBAFormat,
+  UnsignedByteType,
+  LinearFilter,
+  ClampToEdgeWrapping,
+  Vector3,
+  Color,
+  DoubleSide,
+} from 'three';
 
 const VERT = `
-attribute float aMoisture;
-attribute float aHazard;
 attribute float aVeg;
-attribute float aOverlay;
+attribute float aMoist;
+attribute float aHazard;
+attribute float aInt;
 attribute float aDitch;
-varying vec3 vNormal;
+attribute float aAccum;
+varying vec2 vUv;
 varying vec3 vWorld;
-varying float vMoisture;
-varying float vHazard;
+varying vec3 vNormal;
 varying float vVeg;
-varying float vOverlay;
+varying float vMoist;
+varying float vHazard;
+varying float vInt;
 varying float vDitch;
+varying float vAccum;
 varying float vIsSkirt;
 void main() {
+  vUv = uv;
+  vVeg = aVeg; vMoist = aMoist; vHazard = aHazard;
+  vInt = aInt; vDitch = aDitch; vAccum = aAccum;
+  vIsSkirt = step(aVeg, -0.5);
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorld = wp.xyz;
   vNormal = normalize(mat3(modelMatrix) * normal);
-  vMoisture = aMoisture;
-  vHazard = aHazard;
-  vVeg = aVeg;
-  vOverlay = aOverlay;
-  vDitch = aDitch;
-  vIsSkirt = aVeg < -0.5 ? 1.0 : 0.0;
   gl_Position = projectionMatrix * viewMatrix * wp;
-}
-`;
+}`;
 
 const FRAG = `
-uniform int uViewMode;
-uniform vec3 uSunDir;
+uniform sampler2D uOverlay;
+uniform float uLayer;
 uniform float uStorm;
 uniform float uTime;
+uniform vec3 uSunDir;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
 uniform float uOpacity;
-varying vec3 vNormal;
+uniform float uColorblind;
+uniform float uContour;
+uniform float uContourSpacing;
+varying vec2 vUv;
 varying vec3 vWorld;
-varying float vMoisture;
-varying float vHazard;
+varying vec3 vNormal;
 varying float vVeg;
-varying float vOverlay;
+varying float vMoist;
+varying float vHazard;
+varying float vInt;
 varying float vDitch;
+varying float vAccum;
 varying float vIsSkirt;
-
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  float a = hash(i);
-  float b = hash(i + vec2(1.0, 0.0));
-  float c = hash(i + vec2(0.0, 1.0));
-  float d = hash(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+             mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
-float fbm(vec2 p) {
-  return noise(p) * 0.55 + noise(p * 2.3 + 17.0) * 0.3 + noise(p * 5.1 + 41.0) * 0.15;
-}
-
 void main() {
+  float slope = 1.0 - clamp(vNormal.y, 0.0, 1.0);
+  float n = vnoise(vWorld.xz * 26.0) * 0.6 + vnoise(vWorld.xz * 90.0) * 0.4;
+  vec3 col;
+  if (vIsSkirt > 0.5) {
+    float d = -vWorld.y;
+    float lam = vnoise(vec2(vWorld.x + vWorld.z, d * 180.0));
+    vec3 soil = vec3(0.44, 0.34, 0.23);
+    vec3 sed = mix(vec3(0.58, 0.49, 0.36), vec3(0.45, 0.38, 0.28), lam);
+    vec3 rock = mix(vec3(0.36, 0.37, 0.39), vec3(0.27, 0.28, 0.31), lam);
+    col = d < 0.026 ? soil : (d < 0.082 ? sed : rock);
+    float joint = smoothstep(0.46, 0.5, abs(fract(d * 60.0 + n * 0.4) - 0.5));
+    col *= 1.0 - joint * 0.18;
+  } else {
+    vec3 soilC = mix(vec3(0.57, 0.48, 0.35), vec3(0.43, 0.36, 0.26), vMoist);
+    vec3 rockC = mix(vec3(0.60, 0.57, 0.52), vec3(0.41, 0.40, 0.39), n);
+    float rockMask = smoothstep(0.16, 0.40, slope);
+    col = mix(soilC, rockC, rockMask);
+    vec3 grass = mix(vec3(0.44, 0.53, 0.31), vec3(0.21, 0.39, 0.20), vVeg);
+    col = mix(col, grass, smoothstep(0.10, 0.55, vVeg) * (1.0 - rockMask * 0.55));
+    col *= mix(1.0, 0.84, vMoist);
+    col *= 0.94 + n * 0.12;
+    col = mix(col, vec3(0.80, 0.78, 0.72), step(0.5, vDitch));
+    col = mix(col, vec3(0.33, 0.42, 0.24), smoothstep(0.3, 0.7, vInt) * 0.55);
+    col = mix(col, vec3(0.45, 0.33, 0.22), smoothstep(0.04, 0.5, vHazard));
+    col *= mix(1.0, 0.80, uStorm);
+  }
+  if (uLayer > 0.5 && vIsSkirt < 0.5) {
+    float ov = texture2D(uOverlay, vUv).r;
+    vec3 lc;
+    if (uLayer < 1.5) {
+      lc = mix(vec3(0.78, 0.15, 0.12), vec3(0.94, 0.79, 0.26), smoothstep(0.30, 0.36, ov));
+      lc = mix(lc, vec3(0.20, 0.61, 0.36), smoothstep(0.40, 0.46, ov));
+    } else if (uLayer < 2.5) {
+      lc = mix(vec3(0.30, 0.62, 0.36), vec3(0.94, 0.85, 0.30), smoothstep(0.15, 0.5, ov));
+      lc = mix(lc, vec3(0.80, 0.18, 0.12), smoothstep(0.5, 0.9, ov));
+    } else if (uLayer < 3.5) {
+      float a = ov * 6.2831853;
+      lc = vec3(0.5 + 0.45 * cos(a), 0.5 + 0.45 * cos(a - 2.094), 0.5 + 0.45 * cos(a + 2.094));
+    } else if (uLayer < 4.5) {
+      lc = mix(vec3(0.55, 0.60, 0.55), vec3(0.16, 0.46, 0.73), smoothstep(0.05, 0.72, ov));
+      lc = mix(lc, vec3(0.05, 0.20, 0.55), smoothstep(0.74, 0.98, ov));
+    } else if (uLayer < 5.5) {
+      lc = mix(vec3(0.28, 0.55, 0.36), vec3(0.79, 0.71, 0.43), smoothstep(0.0, 0.45, ov));
+      lc = mix(lc, vec3(0.56, 0.43, 0.34), smoothstep(0.45, 0.8, ov));
+      lc = mix(lc, vec3(0.93, 0.93, 0.91), smoothstep(0.85, 1.0, ov));
+    } else if (uLayer < 6.5) {
+      lc = mix(vec3(0.17, 0.37, 0.78), vec3(0.90, 0.90, 0.82), smoothstep(0.0, 0.5, ov));
+      lc = mix(lc, vec3(0.82, 0.22, 0.14), smoothstep(0.5, 1.0, ov));
+    } else {
+      lc = mix(vec3(0.78, 0.86, 0.78), vec3(0.12, 0.42, 0.62), smoothstep(0.0, 0.7, ov));
+      lc = mix(lc, vec3(0.05, 0.18, 0.45), smoothstep(0.7, 1.0, ov));
+    }
+    if (uColorblind > 0.5) {
+      float h1 = step(0.5, fract((vWorld.x + vWorld.z) * 90.0));
+      float h2 = step(0.5, fract((vWorld.x - vWorld.z) * 90.0));
+      float pat = uLayer < 1.5 ? mix(h1, h2, step(0.44, ov)) : h1;
+      lc *= mix(1.0, 0.72 + 0.28 * pat, 0.8);
+    }
+    col = lc * (0.82 + 0.18 * n);
+  }
+  if (uContour > 0.5 && vIsSkirt < 0.5 && uContourSpacing > 0.00002) {
+    float f = vWorld.y / uContourSpacing;
+    float w = max(fwidth(f), 0.001);
+    float dMinor = abs(fract(f + 0.5) - 0.5);
+    float minor = 1.0 - smoothstep(0.0, w * 1.1 + 0.01, dMinor);
+    float fm = f / 5.0;
+    float wm = max(fwidth(fm), 0.0002);
+    float major = 1.0 - smoothstep(0.0, wm * 1.1 + 0.004, abs(fract(fm + 0.5) - 0.5));
+    col = mix(col, vec3(0.24, 0.16, 0.09), max(minor * 0.42, major * 0.88));
+  }
   vec3 N = normalize(vNormal);
   vec3 L = normalize(uSunDir);
-  vec3 dPdx = dFdx(vWorld);
-  vec3 dPdy = dFdy(vWorld);
-  float n0 = fbm(vWorld.xz * 34.0);
-  float ndx = dFdx(n0);
-  float ndy = dFdy(n0);
-  vec3 dn = dFdx(N) + dFdy(N);
-  vec3 N_detail = normalize(N + cross(dPdx, N) * ndx * 5.0 + cross(N, dPdy) * ndy * 5.0 + dn * 0.16);
-  float diff = max(dot(N_detail, L), 0.0);
-  float hill = clamp(0.5 + 0.5 * dot(N_detail, L), 0.0, 1.0);
-
-  float slope = 1.0 - clamp(N.y, 0.0, 1.0);
-  float n = fbm(vWorld.xz * 18.0);
-  vec3 soil = mix(vec3(0.52, 0.42, 0.27), vec3(0.64, 0.52, 0.33), n);
-  vec3 rock = mix(vec3(0.33, 0.34, 0.36), vec3(0.44, 0.42, 0.40), n);
-  vec3 col = mix(soil, rock, smoothstep(0.22, 0.42, slope));
-  vec3 forest = mix(vec3(0.12, 0.30, 0.15), vec3(0.22, 0.46, 0.22), n);
-  float vegW = clamp(vVeg, 0.0, 1.0) * (1.0 - smoothstep(0.45, 0.75, slope));
-  col = mix(col, forest, vegW * 0.85);
-  float wet = smoothstep(0.08, 0.55, vMoisture);
-  col *= mix(1.0, 0.62, wet);
-  col = mix(col, vec3(0.10, 0.28, 0.38), wet * 0.35);
-  float hz = smoothstep(0.04, 0.6, vHazard);
-  float mudFlow = noise(vWorld.xz * 26.0 - vec2(0.0, uTime * 0.8));
-  vec3 mud = mix(vec3(0.30, 0.16, 0.09), vec3(0.46, 0.26, 0.14), mudFlow);
-  col = mix(col, mud, hz * 0.82);
-
-  if (vDitch > 0.5) {
-    float flowN = noise(vWorld.xz * 30.0 - vec2(uTime * 0.4, 0.0));
-    col = mix(vec3(0.16, 0.22, 0.26), vec3(0.09, 0.14, 0.18), flowN);
-  } else if (vDitch > 0.25) {
-    col = mix(col, vec3(0.72, 0.74, 0.74), 0.68);
-  }
-
-  float strata = sin(vWorld.y * 55.0 + n * 2.0);
-  vec3 skirtCol = mix(vec3(0.16, 0.12, 0.09), vec3(0.31, 0.25, 0.19), strata * 0.5 + 0.5);
-  col = mix(col, skirtCol, vIsSkirt);
-
-  float ao = mix(0.84, 1.0, smoothstep(0.0, 0.45, vWorld.y));
-  ao = mix(ao, 1.0, vIsSkirt);
-  float d = vIsSkirt > 0.5 ? 0.45 : diff;
-  float sunPower = mix(0.88, 0.34, uStorm);
-  float hemiPower = mix(0.46, 0.28, uStorm);
-  vec3 sunTint = mix(vec3(1.0, 0.96, 0.88), vec3(0.72, 0.80, 0.90), uStorm);
-  vec3 lit = col * ao * (hemiPower + 0.22 * N_detail.y + d * sunPower * sunTint);
-  vec3 V = normalize(cameraPosition - vWorld);
-  vec3 H = normalize(L + V);
-  float spec = pow(max(dot(N_detail, H), 0.0), 42.0) * (0.08 + wet * 0.65) * (1.0 - uStorm * 0.4);
-  lit += vec3(spec);
-
-  if (uViewMode == 1) {
-    float fos = clamp(vOverlay * 3.0, 0.0, 3.0);
-    vec3 fc = mix(vec3(0.78, 0.16, 0.13), vec3(0.93, 0.68, 0.20), smoothstep(0.85, 1.0, fos));
-    fc = mix(fc, vec3(0.56, 0.78, 0.42), smoothstep(1.0, 1.3, fos));
-    fc = mix(fc, vec3(0.20, 0.52, 0.30), smoothstep(1.5, 2.2, fos));
-    float fw = fwidth(fos) * 1.6 + 0.004;
-    float l10 = 1.0 - smoothstep(0.0, fw, abs(fos - 1.0));
-    float l13 = 1.0 - smoothstep(0.0, fw, abs(fos - 1.3));
-    fc = mix(fc, vec3(0.06, 0.07, 0.08), max(l10, l13) * 0.9);
-    lit = mix(fc * (0.55 + 0.6 * hill), lit, vIsSkirt);
-  } else if (uViewMode == 2) {
-    float w = clamp(vOverlay, 0.0, 1.0);
-    vec3 water = mix(vec3(0.16, 0.42, 0.62), vec3(0.32, 0.86, 0.94), smoothstep(0.25, 0.95, w));
-    vec3 base = mix(vec3(0.60, 0.62, 0.62), vec3(0.88, 0.89, 0.88), hill);
-    vec3 fc = mix(base, water, smoothstep(0.04, 0.75, w));
-    lit = mix(fc * (0.78 + 0.3 * hill), lit, vIsSkirt);
-  } else if (uViewMode == 3) {
-    float e = clamp(vOverlay, 0.0, 1.0);
-    vec3 fc = mix(vec3(0.27, 0.48, 0.32), vec3(0.62, 0.68, 0.40), smoothstep(0.0, 0.35, e));
-    fc = mix(fc, vec3(0.72, 0.58, 0.36), smoothstep(0.35, 0.7, e));
-    fc = mix(fc, vec3(0.88, 0.86, 0.82), smoothstep(0.7, 1.0, e));
-    float cl = 1.0 - smoothstep(0.0, 0.06, abs(fract(e * 32.0) - 0.5));
-    fc *= 1.0 - cl * 0.12;
-    lit = mix(fc * (0.5 + 0.62 * hill), lit, vIsSkirt);
-  } else if (uViewMode == 4) {
-    float sdeg = clamp(vOverlay, 0.0, 1.0) * 60.0;
-    vec3 fc = mix(vec3(0.26, 0.56, 0.34), vec3(0.82, 0.78, 0.34), smoothstep(8.0, 12.0, sdeg));
-    fc = mix(fc, vec3(0.88, 0.52, 0.20), smoothstep(23.0, 27.0, sdeg));
-    fc = mix(fc, vec3(0.72, 0.18, 0.15), smoothstep(38.0, 42.0, sdeg));
-    lit = mix(fc * (0.5 + 0.62 * hill), lit, vIsSkirt);
-  } else if (uViewMode == 5) {
-    float w = clamp(vOverlay, 0.0, 1.0);
-    vec3 fc = mix(vec3(0.80, 0.30, 0.16), vec3(0.80, 0.76, 0.58), smoothstep(0.0, 0.5, w));
-    fc = mix(fc, vec3(0.18, 0.28, 0.64), smoothstep(0.5, 1.0, w));
-    lit = mix(fc * (0.5 + 0.62 * hill), lit, vIsSkirt);
-  } else {
-    float contour = smoothstep(0.06, 0.0, abs(fract(vWorld.y * 46.0) - 0.5));
-    lit *= 1.0 - contour * 0.07 * (1.0 - vIsSkirt);
-  }
-
-  float dist = length(cameraPosition - vWorld);
-  float fogF = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
-  lit = mix(lit, uFogColor, clamp(fogF, 0.0, 0.85));
+  float ndl = max(dot(N, L), 0.0);
+  float hemi = 0.55 + 0.25 * clamp(N.y, 0.0, 1.0);
+  vec3 lit = col * (hemi + ndl * 0.62);
+  float dist = length(vWorld - cameraPosition);
+  float fog = 1.0 - exp(-uFogDensity * dist);
+  lit = mix(lit, uFogColor, clamp(fog, 0.0, 1.0));
   gl_FragColor = vec4(lit, uOpacity);
-}
-`;
+}`;
 
-export const VIEW_MODES = { REAL: 0, FOS: 1, FLOW: 2, ELEV: 3, SLOPE: 4, WIND: 5 };
-
-export function createTerrainMaterial() {
-  return new ShaderMaterial({
+export function createTerrainMaterial(initialOverlay) {
+  const size = initialOverlay ? initialOverlay.size : 2;
+  const data = new Uint8Array(size * size * 4);
+  const tex = new DataTexture(data, size, size, RGBAFormat, UnsignedByteType);
+  tex.minFilter = LinearFilter;
+  tex.magFilter = LinearFilter;
+  tex.wrapS = ClampToEdgeWrapping;
+  tex.wrapT = ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  const material = new ShaderMaterial({
     uniforms: {
-      uViewMode: { value: 0 },
-      uSunDir: { value: new Vector3(0.45, 0.75, 0.35).normalize() },
+      uOverlay: { value: tex },
+      uLayer: { value: 0 },
       uStorm: { value: 0 },
       uTime: { value: 0 },
-      uFogColor: { value: new Color(0x1c2b3a) },
-      uFogDensity: { value: 0.055 },
-      uOpacity: { value: 1.0 },
+      uSunDir: { value: new Vector3(0.45, 0.8, 0.35).normalize() },
+      uFogColor: { value: new Color('#dfe8ee') },
+      uFogDensity: { value: 0.07 },
+      uOpacity: { value: 1 },
+      uColorblind: { value: 0 },
+      uContour: { value: 0 },
+      uContourSpacing: { value: 0.05 },
     },
     vertexShader: VERT,
     fragmentShader: FRAG,
+    transparent: false,
+    depthWrite: true,
     side: DoubleSide,
   });
+  material.userData.overlayTexture = tex;
+  return material;
+}
+
+export function resizeOverlayTexture(material, size) {
+  const tex = material.userData.overlayTexture;
+  if (!tex || tex.image.width === size) return tex;
+  const data = new Uint8Array(size * size * 4);
+  tex.image.data = data;
+  tex.image.width = size;
+  tex.image.height = size;
+  tex.needsUpdate = true;
+  return tex;
 }

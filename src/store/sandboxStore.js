@@ -1,18 +1,21 @@
-// src/store/sandboxStore.js —— 状态容器、撤销栈与暴雨主循环（V4 精简版）。
-import { scenarioById, RAIN_MIN, RAIN_MAX } from '../core/scenarios.js';
+// src/store/sandboxStore.js —— 核心状态树、撤销栈、暴雨主循环、搬迁与侵蚀运行控制。
+import { scenarioById, RAIN_MIN, RAIN_MAX, isPartPreset } from '../core/scenarios.js';
 import {
   createSimulation, resetSim, setRain as simSetRain, paint as simPaint, applySculptAt,
   rebuildSculptGrid, snapshot, restore, startStorm, pauseStorm, step, readouts as simReadouts,
-  TICKS_PER_SEC,
+  TICKS_PER_SEC, runErosionStep, advanceErosionAnim, switchLandform,
 } from '../core/simulation.js';
 import { isSculptBrush } from '../core/sculpt.js';
 import {
   diagnoseDebris, baselineKey, getCachedBaseline, prefetchBaseline, awardBadges, getBadges,
   markLandformVisited,
 } from '../core/assessment.js';
+import { houseSummary } from '../core/relocation.js';
+import { placeRelocation } from './relocationActions.js';
+import { applySnapshot, readHashSnapshot } from '../core/snapshot.js';
 import { getLocale } from '../i18n/index.js';
 import { syncRainSound } from '../audio/rainSound.js';
-import { initTheme, nextMode, createSimLoop } from './geoActions.js';
+import { initTheme, createSimLoop } from './geoActions.js';
 
 const listeners = new Set();
 const MAX_UNDO = 20;
@@ -22,54 +25,60 @@ let undoStack = [];
 let stroke = null;
 let hintTimer = 0;
 let lastBaselineKey = '';
+let erodeRaf = 0;
 
-let state = {
-  scenarioId: 'zhejiang_hill', mode: 'defense', themeMode: 'system', landformId: 'alpine',
-  seed: 0, ve: 1, gridN: 129, soil: 'loam', soilZ: 2, baseVeg: 1,
-  windDirDeg: 45, windSpeed: 6, seaTemp: 20, sunHour: 12,
-  rain: 85, budget: 100, running: false, done: false, brush: null, sculptRadius: 1,
-  viewMode: 0, wireMode: 0, showContours: false, showWind: false,
+const state = {
+  scenarioId: 'zhejiang_hill', mode: 'defense', theme: 'atlas', landformId: 'alpine',
+  partId: '', duneKind: 'barchan', singlePeak: true, seed: 0, ve: 1, gridN: 129,
+  soil: 'loam', soilZ: 2, baseVeg: 1, windDirDeg: 45, windSpeed: 6, seaTemp: 20, sunHour: 12,
+  rain: 85, budget: 100, budgetMax: 100, running: false, done: false, eroding: false,
+  brush: null, sculptRadius: 1, viewMode: 0, wireMode: 0,
+  showContours: false, showHachure: true, showKmGrid: true, showBase: true, showWind: false,
+  showParts: false, colorblind: false,
   profileOpen: false, profilePick: null, profile: { a: [-0.75, -0.35], b: [0.75, 0.35] },
-  drawerOpen: false, drawerTab: 'view', result: null, baseline: null, diagnosis: null,
-  badges: [], badgeCount: 0, newBadges: [], hint: null, hintVars: null,
-  progress: 0, remainingSec: 0, readouts: null, houses: [], hoverHouse: null,
-  undoDepth: 0, version: 0, locale: 'zh-CN',
+  profileMode: 'abs', contourOpt: { hachure: true, stream: true },
+  measureMode: false, measureA: null, measureB: null, borehole: null, boreholePick: false,
+  relocStage: 'idle', relocHouses: [], relocPreview: null,
+  lectureOpen: false, lectureStep: 0, modal: null, exportOpen: false,
+  result: null, baseline: null, diagnosis: null, badges: [], badgeCount: 0, newBadges: [],
+  hint: null, hintVars: null, progress: 0, remainingSec: 0, readouts: null,
+  houses: [], houseCounts: { total: 0, origSafe: 0, relocated: 0, damaged: 0 }, hoverHouse: null,
+  undoDepth: 0, version: 0, locale: 'zh-CN', camSeq: 0,
+  compareOpen: false, beforeShot: null, afterShot: null, plans: { A: null, B: null },
+  camPreset: 'persp', autoOrbit: false,
 };
 
 export function notify() { for (const fn of listeners) fn(state); }
 export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 export function getState() { return state; }
 export function getSim() { return sim; }
-
-function setHint(key, vars) {
+export function setHint(key, vars) {
   if (hintTimer) { clearTimeout(hintTimer); hintTimer = 0; }
   state.hint = key;
   state.hintVars = vars || null;
   if (key && typeof setTimeout === 'function') {
-    hintTimer = setTimeout(() => {
-      hintTimer = 0;
-      state.hint = null;
-      state.hintVars = null;
-      notify();
-    }, HINT_MS);
+    hintTimer = setTimeout(() => { hintTimer = 0; state.hint = null; state.hintVars = null; notify(); }, HINT_MS);
   }
 }
 
 export function syncSim() {
   if (!sim) return;
+  const houses = sim.houses.map((h) => ({
+    k: h.k, i: h.i, j: h.j, x: h.x, y: h.y, relocated: !!h.relocated,
+    damaged: !!h.damaged, damageCause: h.damageCause || 'none', damageMetric: h.damageMetric || 0,
+    deposit: h.deposit || 0,
+  }));
   Object.assign(state, {
     scenarioId: sim.scenario.id, mode: sim.scenario.free ? 'lab' : 'defense',
-    landformId: sim.landformId, seed: sim.seed, ve: sim.ve, gridN: sim.grid.N,
-    soil: sim.soil, soilZ: sim.soilZ, baseVeg: sim.baseVeg,
+    landformId: sim.landformId, partId: isPartPreset(sim.landformId) ? sim.landformId : '',
+    duneKind: sim.duneKind || 'barchan', singlePeak: sim.forbidSidePeak !== false,
+    seed: sim.seed, ve: sim.ve, gridN: sim.grid.N, soil: sim.soil, soilZ: sim.soilZ, baseVeg: sim.baseVeg,
     windDirDeg: sim.weather.windDirDeg, windSpeed: sim.weather.windSpeed, seaTemp: sim.weather.t0,
-    rain: sim.rain, budget: sim.budget, running: sim.running, done: sim.done, version: sim.version,
+    rain: sim.rain, budget: sim.budget, budgetMax: sim.scenario.budget,
+    running: sim.running, done: sim.done, version: sim.version,
     progress: sim.totalSteps ? Math.min(1, sim.steps / sim.totalSteps) : 0,
     remainingSec: Math.max(0, Math.ceil((sim.totalSteps - sim.steps) / TICKS_PER_SEC)),
-    readouts: simReadouts(sim),
-    houses: sim.houses.map((h) => ({
-      k: h.k, i: h.i, j: h.j, x: h.x, y: h.y,
-      evacuated: h.evacuated, damaged: h.damaged, deposit: h.deposit || 0,
-    })),
+    readouts: simReadouts(sim), houses, houseCounts: houseSummary(sim.houses),
     undoDepth: undoStack.length,
     diagnosis: sim.scenario.debris ? diagnoseDebris(sim) : { applicable: false },
     badges: getBadges(),
@@ -85,7 +94,7 @@ export function syncSim() {
   }
   if (sim.done && !state.result) {
     state.result = sim.lastResult;
-    state.newBadges = awardBadges(sim.lastResult, sim.budget, sim.scenario.budget);
+    state.newBadges = awardBadges(sim.lastResult, sim.budget, sim.scenario.budget, state.baseline);
     state.badges = getBadges();
     state.badgeCount = state.badges.length;
   }
@@ -105,7 +114,11 @@ export function initStore() {
   if (sim) return state;
   sim = createSimulation(scenarioById('zhejiang_hill'));
   state.locale = getLocale();
-  state.themeMode = initTheme();
+  state.theme = initTheme();
+  const hashSnap = typeof location !== 'undefined' ? readHashSnapshot(location.hash) : null;
+  if (hashSnap && applySnapshot(sim, hashSnap)) {
+    if (hashSnap.a) state.profile = { a: hashSnap.a, b: hashSnap.b || state.profile.b };
+  }
   markLandformVisited(sim.landformId);
   syncSim();
   return state;
@@ -113,10 +126,17 @@ export function initStore() {
 
 export function resetTransient() {
   loop.stop();
+  stopErosionAnim();
   stroke = null;
   undoStack = [];
   state.result = null;
   state.newBadges = [];
+  state.relocStage = 'idle';
+  state.relocHouses = [];
+  state.relocPreview = null;
+  state.eroding = false;
+  state.beforeShot = null;
+  state.afterShot = null;
   setHint(null);
   syncRainSound(0);
 }
@@ -125,10 +145,8 @@ export function selectScenario(id) {
   resetTransient();
   sim = createSimulation(scenarioById(id));
   markLandformVisited(sim.landformId);
-  state.brush = null;
-  state.viewMode = 0;
-  state.mode = id === 'free_sandbox' ? 'lab' : 'defense';
-  state.hoverHouse = null;
+  Object.assign(state, { brush: null, viewMode: 0, hoverHouse: null, measureA: null, measureB: null, borehole: null });
+  flyHome();
   lastBaselineKey = '';
   syncSim();
   notify();
@@ -143,37 +161,63 @@ export function setRain(r) {
 }
 
 export function setBrush(brush) {
-  state.brush = state.brush === brush ? null : brush;
-  if (state.brush) state.profilePick = null;
-  setHint(null);
+  const next = state.brush === brush ? null : brush;
+  state.brush = next;
+  if (next) { state.profilePick = null; state.measureMode = false; }
+  if (next === 'evacuate') {
+    state.relocStage = 'select';
+    state.relocHouses = [];
+    setHint('hint.selectHouse');
+  } else {
+    state.relocStage = 'idle';
+    state.relocHouses = [];
+  }
+  state.relocPreview = null;
   notify();
 }
-export function setViewMode(mode) { state.viewMode = mode; notify(); }
-export function toggleDrawer() { state.drawerOpen = !state.drawerOpen; notify(); }
 
 export function beginStroke() {
   if (!sim || sim.running || !state.brush) return;
   stroke = isSculptBrush(state.brush)
-    ? { kind: 'sculpt', delta: sim.sculptDelta.slice(), changed: false }
+    ? { kind: 'sculpt', delta: sim.sculptDelta.slice(), erosion: sim.erosion.shown.slice(), changed: false }
     : { kind: 'sim', snap: snapshot(sim), changed: false };
 }
-
 export function endStroke() {
   if (!stroke) return;
   const s = stroke;
   stroke = null;
   if (!s.changed) return;
-  undoStack.push(s.kind === 'sculpt' ? { kind: 'sculpt', delta: s.delta } : { kind: 'sim', snap: s.snap });
+  undoStack.push(s.kind === 'sculpt'
+    ? { kind: 'sculpt', delta: s.delta, erosion: s.erosion }
+    : { kind: 'sim', snap: s.snap });
   if (undoStack.length > MAX_UNDO) undoStack.shift();
   syncSim();
   notify();
 }
-
 export function paintCell(k) {
   if (!sim || sim.running || !state.brush) return null;
+  if (state.brush === 'evacuate') {
+    if (state.relocStage === 'pick') return placeRelocation(k);
+    const N = sim.grid.N;
+    const hi = k % N;
+    const hj = (k / N) | 0;
+    let best = -1;
+    let bd = 3.0;
+    sim.houses.forEach((h, idx) => {
+      if (h.relocated) return;
+      const d = Math.hypot(h.i - hi, h.j - hj);
+      if (d < bd) { bd = d; best = idx; }
+    });
+    if (best < 0) { setHint('hint.noHouse'); notify(); return { ok: false, reason: 'none' }; }
+    state.relocHouses = [best];
+    state.relocStage = 'pick';
+    setHint('hint.pickSite');
+    notify();
+    return { ok: true, count: 1 };
+  }
   const sculpt = isSculptBrush(state.brush);
   const entry = stroke ? null : sculpt
-    ? { kind: 'sculpt', delta: sim.sculptDelta.slice() }
+    ? { kind: 'sculpt', delta: sim.sculptDelta.slice(), erosion: sim.erosion.shown.slice() }
     : { kind: 'sim', snap: snapshot(sim) };
   const res = sculpt
     ? applySculptAt(sim, state.brush, k, state.sculptRadius)
@@ -184,22 +228,25 @@ export function paintCell(k) {
     return res;
   }
   if (stroke) stroke.changed = true;
-  else {
-    undoStack.push(entry);
-    if (undoStack.length > MAX_UNDO) undoStack.shift();
-  }
-  if (state.brush === 'evacuate') setHint('hint.evacuated', { n: res.count });
-  else if (!sculpt) setHint(null);
+  else pushUndo(entry);
+  if (!sculpt) setHint(null);
   syncSim();
   notify();
   return res;
 }
+
+export function pushUndo(entry) {
+  undoStack.push(entry);
+  if (undoStack.length > MAX_UNDO) undoStack.shift();
+}
+export { placeRelocation, relocateAll, setRelocPreview, cancelRelocate } from './relocationActions.js';
 
 export function undo() {
   if (!sim || sim.running || !undoStack.length) return;
   const e = undoStack.pop();
   if (e.kind === 'sculpt') {
     sim.sculptDelta.set(e.delta);
+    if (e.erosion) sim.erosion.shown.set(e.erosion);
     rebuildSculptGrid(sim);
   } else restore(sim, e.snap);
   setHint(null);
@@ -223,9 +270,11 @@ export function toggleStorm() {
     state.result = null;
     state.newBadges = [];
   }
+  state.beforeShot = null;
   startStorm(sim);
   state.result = null;
   state.brush = null;
+  state.relocStage = 'idle';
   setHint(null);
   syncRainSound(sim.rain);
   syncSim();
@@ -245,4 +294,53 @@ export function resetScene() {
 }
 
 export function dismissResult() { state.result = null; notify(); }
-export { nextMode };
+
+function stopErosionAnim() {
+  if (erodeRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(erodeRaf);
+  erodeRaf = 0;
+}
+
+// runErosion：自由沙盘中推进一步河流功率下切，并用 rAF 把显示层平滑逼近目标层。
+export function runErosion() {
+  if (!sim || sim.running || !sim.scenario.free) return;
+  const before = snapshot(sim);
+  const res = runErosionStep(sim);
+  if (!res.ok) {
+    setHint(res.reason === 'noop' ? 'hint.erosionNone' : 'hint.budgetEmpty');
+    notify();
+    return;
+  }
+  pushUndo({ kind: 'sim', snap: before });
+  setHint('hint.erosionDone', { v: res.stepMax.toFixed(2) });
+  state.eroding = true;
+  syncSim();
+  notify();
+  stopErosionAnim();
+  let last = performance.now();
+  const tick = (now) => {
+    if (!sim || !sim.erosion.animating) {
+      state.eroding = false; syncSim(); notify(); erodeRaf = 0;
+      return;
+    }
+    const dtMs = Math.min(80, Math.max(8, now - last));
+    last = now;
+    advanceErosionAnim(sim, dtMs);
+    syncSim();
+    notify();
+    erodeRaf = requestAnimationFrame(tick);
+  };
+  erodeRaf = requestAnimationFrame(tick);
+}
+
+export function switchLandformAction(landformId, seedOverride, opts) {
+  if (!sim || !sim.scenario.free) return;
+  resetTransient();
+  switchLandform(sim, landformId, seedOverride, opts);
+  markLandformVisited(sim.landformId);
+  Object.assign(state, { brush: null, result: null, measureA: null, measureB: null });
+  flyHome();
+  syncSim();
+  notify();
+}
+// flyHome：切换剧本/地貌后回到以村落为锚点的斜视全景。
+function flyHome() { state.camPreset = 'persp'; state.camSeq = (state.camSeq || 0) + 1; }

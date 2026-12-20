@@ -21,6 +21,7 @@ import {
   treeCanopyRadius,
 } from '../src/core/intervention.js';
 import { poreRatio } from '../src/core/physics/fos.core.js';
+import { evaluateRelocationSite, relocateHouses } from '../src/core/relocation.js';
 
 const zj = scenarioById('zhejiang_hill');
 
@@ -169,15 +170,32 @@ describe('intervention causal tests', () => {
     expect(caps.some((c) => c < WALL_CAP_M)).toBe(true);
   });
 
-  it('搬迁按栋计费且不计入受损', () => {
+  it('异地搬迁按户计费、真实落址且新址接受暴雨检验', () => {
     const sim = createSimulation(zj);
-    const r = paint(sim, 'evacuate', sim.houses[0].k);
+    const N = sim.grid.N;
+    let best = null;
+    let bestScore = -Infinity;
+    for (let j = 4; j < N - 4; j += 2) {
+      for (let i = 4; i < N - 4; i += 2) {
+        const ev = evaluateRelocationSite(sim, i, j);
+        if (ev.level !== 'safe') continue;
+        const score = ev.fos - ev.slope * 0.08;
+        if (score > bestScore) { bestScore = score; best = ev; }
+      }
+    }
+    expect(best).not.toBe(null);
+    const idxs = sim.houses.map((_, i) => i);
+    const before = sim.houses.map((h) => h.k);
+    const r = relocateHouses(sim, idxs, best.i, best.j);
     expect(r.ok).toBe(true);
-    expect(r.cost).toBe(3 * r.count);
+    expect(r.cost).toBe(3 * idxs.length);
     expect(sim.budget).toBe(100 - r.cost);
-    expect(sim.houses.filter((h) => h.evacuated).length).toBe(r.count);
+    expect(sim.houses.every((h) => h.relocated)).toBe(true);
+    expect(sim.houses.some((h, i) => h.k !== before[i])).toBe(true);
+    expect(paint(sim, 'evacuate', sim.houses[0].k).ok).toBe(false);
     const res = runStorm(sim);
     expect(res.damaged).toBe(0);
+    expect(res.relocated).toBe(idxs.length);
   });
 
   it('预算不足时拒绝放置，快照可撤销', () => {

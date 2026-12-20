@@ -29,7 +29,7 @@ export const DRAIN_RADIUS = 2;
 
 // F7：植树最小网格间距与林冠覆盖半径（均按网格边长等比缩放）。
 export function treeSpacing(N) {
-  return Math.max(2, Math.round(N / 48));
+  return Math.max(3, Math.round(N / 36));
 }
 export function treeCanopyRadius(N) {
   return Math.max(1, Math.round(N / 85));
@@ -268,7 +268,7 @@ export function effectiveSource(sim, supply, rain) {
   return Math.min(1, (count * area) / supply);
 }
 
-function effectiveSourceRain(sim, supply, threshold, rainMax) {
+export function effectiveSourceRain(sim, supply, threshold, rainMax) {
   if (effectiveSource(sim, supply, 0) >= threshold) return 0;
   if (effectiveSource(sim, supply, rainMax) < threshold) return Infinity;
   let lo = 0;

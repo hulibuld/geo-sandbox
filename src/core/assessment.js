@@ -1,14 +1,13 @@
-// src/core/assessment.js —— 判据诊断、零干预基线缓存、评级、勋章与 .md 实验报告。
+// src/core/assessment.js —— 异步零干预基线缓存、3 星评级、6 枚勋章判定与 localStorage 持久化。
 import { channelFields, supplyArea, evaluate, DEMO } from './physics/debris.core.js';
 import { effectiveSource } from './intervention.js';
 import { createSimulation, startStorm, step, finish } from './simulation.js';
-import { t } from '../i18n/index.js';
 
 const BASELINE_CACHE = new Map();
 const BASELINE_PENDING = new Map();
-const BADGE_KEY = 'geo_badges';
-const VISIT_KEY = 'geo_landforms';
-export const BADGES = ['zero_loss', 'high_efficiency', 'debris_tamer', 'field_surveyor'];
+const BADGE_KEY = 'geo_v5_badges';
+const VISIT_KEY = 'geo_v5_landforms';
+export const BADGES = ['zero_loss', 'eco_first', 'precise_relocate', 'frugal', 'turnaround', 'master'];
 let badgeState = null;
 
 function readJSON(key, fallback) {
@@ -25,7 +24,8 @@ function writeJSON(key, value) {
     if (typeof localStorage !== 'undefined') localStorage.setItem(key, JSON.stringify(value));
   } catch (e) { /* 本地存储不可用时仅本次会话生效 */ }
 }
-// diagnoseDebris：泥石流四要素诊断。仅在剧本/地貌/种子/雨强/土质变化时重算，刷笔不触发。
+
+// diagnoseDebris：泥石流四要素诊断。仅在剧本/地貌/种子/雨强/土质变化时重算。
 export function diagnoseDebris(sim) {
   if (!sim.scenario.debris) return { applicable: false };
   const key = baselineKey(sim);
@@ -46,13 +46,17 @@ export function diagnoseDebris(sim) {
   sim.diagKey = key;
   return out;
 }
+
 export function baselineKey(sim) {
-  return [sim.scenario.id, sim.landformId, sim.seed, sim.rain, sim.soil, sim.soilZ, sim.baseVeg].join('|');
+  return [sim.scenario.id, sim.landformId, sim.seed, sim.rain, sim.soil, sim.soilZ,
+    sim.baseVeg, sim.duneKind || 'barchan'].join('|');
 }
+
 export function getCachedBaseline(sim) {
   return BASELINE_CACHE.get(baselineKey(sim)) || null;
 }
-// prefetchBaseline：异步后台运行一次零干预基准并缓存，结算时直接取用，不阻塞弹窗。
+
+// prefetchBaseline：后台空闲时运行一次零干预基准并缓存，结算时直接取用。
 export function prefetchBaseline(sim, cb) {
   const key = baselineKey(sim);
   if (BASELINE_CACHE.has(key)) {
@@ -65,10 +69,10 @@ export function prefetchBaseline(sim, cb) {
   }
   BASELINE_PENDING.set(key, cb ? [cb] : []);
   const opts = {
-    landformId: sim.landformId, seed: sim.seed, soil: sim.soil,
-    soilZ: sim.soilZ, baseVeg: sim.baseVeg,
+    landformId: sim.landformId, seed: sim.seed, soil: sim.soil, soilZ: sim.soilZ,
+    baseVeg: sim.baseVeg, duneKind: sim.duneKind, forbidSidePeak: sim.forbidSidePeak,
   };
-  setTimeout(() => {
+  const run = () => {
     if (!BASELINE_CACHE.has(key)) {
       const base = createSimulation(sim.scenario, opts);
       startStorm(base);
@@ -78,15 +82,20 @@ export function prefetchBaseline(sim, cb) {
     const cbs = BASELINE_PENDING.get(key) || [];
     BASELINE_PENDING.delete(key);
     for (const f of cbs) f(BASELINE_CACHE.get(key));
-  }, 0);
+  };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 1200 });
+  else setTimeout(run, 0);
 }
+
+// gradeResult：综合评级 S/A/B/C 与 0–3 星。
 export function gradeResult(result, budgetLeft, budgetMax) {
   const remain = Number.isFinite(budgetMax) && budgetMax > 0 ? budgetLeft / budgetMax : 1;
-  if (result.damaged === 0 && remain >= 0.2) return 'S';
-  if (result.damagePct <= 15) return 'A';
-  if (result.damagePct <= 40) return 'B';
-  return 'C';
+  if (result.damaged === 0 && remain >= 0.2) return { grade: 'S', stars: 3 };
+  if (result.damagePct <= 15) return { grade: 'A', stars: result.damaged === 0 ? 2 : 1 };
+  if (result.damagePct <= 40) return { grade: 'B', stars: 1 };
+  return { grade: 'C', stars: 0 };
 }
+
 function loadBadges() {
   if (!badgeState) badgeState = readJSON(BADGE_KEY, {}) || {};
   return badgeState;
@@ -102,11 +111,18 @@ export function getBadges() {
   const m = loadBadges();
   return BADGES.filter((b) => m[b]);
 }
-export function awardBadges(result, budgetLeft, budgetMax) {
+export function awardBadges(result, budgetLeft, budgetMax, baseline) {
   const got = [];
-  if (result.total > 0 && result.damaged === 0 && unlock('zero_loss')) got.push('zero_loss');
-  if (gradeResult(result, budgetLeft, budgetMax) === 'S' && unlock('high_efficiency')) got.push('high_efficiency');
-  if (result.scenarioId === 'southwest_gorge' && result.goalPass === true && unlock('debris_tamer')) got.push('debris_tamer');
+  const remain = Number.isFinite(budgetMax) && budgetMax > 0 ? budgetLeft / budgetMax : 1;
+  const works = result.works || { forest: 0 };
+  const add = (id) => { if (unlock(id)) got.push(id); };
+  if (result.total > 0 && result.damaged === 0) add('zero_loss');
+  if (result.damaged === 0 && works.forest >= 6) add('eco_first');
+  if (result.damaged === 0 && (result.relocated || 0) > 0) add('precise_relocate');
+  if (result.damaged === 0 && remain >= 0.5) add('frugal');
+  if (baseline && baseline.damaged > 0 && result.damaged === 0) add('turnaround');
+  const m = loadBadges();
+  if (BADGES.slice(0, 5).every((b) => m[b])) add('master');
   return got;
 }
 export function markLandformVisited(id) {
@@ -115,45 +131,8 @@ export function markLandformVisited(id) {
     list.push(id);
     writeJSON(VISIT_KEY, list);
   }
-  return list.length >= 7 && unlock('field_surveyor');
+  return list.length;
 }
-export function buildReportMarkdown({ result, baseline, grade, badges, scenarioName, landformName, goalP, dateStr }) {
-  const L = [];
-  L.push(`# ${t('report.title')}`, '');
-  L.push(`- ${t('report.scenario')}：${scenarioName}`);
-  L.push(`- ${t('report.landform')}：${landformName}`);
-  L.push(`- ${t('report.params')}：${result.rain} mm/d · ${t('soil.' + result.soil)} · ${result.soilZ} m · seed ${result.seed}`);
-  L.push(`- ${t('report.grade')}：${grade}（${t('result.grade.' + grade)}）`, '');
-  L.push(`## ${t('report.result')}`, '');
-  L.push(`- ${t('hud.safe', { n: result.safe })} / ${t('hud.damaged', { n: result.damaged })} / ${t('hud.evacuated', { n: result.evacuated })}`);
-  L.push(`- ${t('result.volume', { v: Math.round(result.volumeM3) })}`);
-  L.push(`- ${t('readout.meanFos')}：${result.meanFos.toFixed(2)}`);
-  if (result.goalPass != null) {
-    L.push(`- ${t(result.goalPass ? 'result.goalPass' : 'result.goalFail', { p: goalP })}`);
-  }
-  L.push('', `## ${t('report.baseline')}`, '');
-  L.push(baseline
-    ? `- ${t('result.baseline', { d: baseline.damaged, v: Math.round(baseline.volumeM3) })}`
-    : `- ${t('result.baselinePending')}`);
-  L.push('', `## ${t('report.houses')}`, '');
-  const dmg = (result.houses || []).filter((h) => h.damaged);
-  if (dmg.length) for (const h of dmg) L.push(`- ${t('result.houseLine', { n: h.n, d: h.deposit.toFixed(2) })}`);
-  else L.push(`- ${t('result.noDamage')}`);
-  L.push('', `## ${t('report.badges')}`, '');
-  if (badges.length) for (const b of badges) L.push(`- ${t('badge.' + b)}`);
-  else L.push('- —');
-  L.push('', `_${t('report.footer')} ${dateStr || ''}_`);
-  return L.join('\n');
-}
-export function downloadReport(md, filename) {
-  if (typeof document === 'undefined') return;
-  const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename || 'geo-sandbox-report.md';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+export function visitedCount() {
+  return (readJSON(VISIT_KEY, []) || []).length;
 }

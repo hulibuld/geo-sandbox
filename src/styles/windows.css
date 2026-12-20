@@ -1,0 +1,94 @@
+/* src/styles/windows.css —— 悬浮窗外壳与 2D 等高线 / 剖面 / 阈值 / 钻孔 / 图层 / 方案窗内部控件。 */
+.float-win {
+  position: fixed; background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); box-shadow: var(--shadow); display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.float-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 5px 6px 5px 9px; background: var(--panel-2); border-bottom: 1px solid var(--line);
+  cursor: move; touch-action: none; user-select: none;
+}
+.float-head h3 { font-size: 12px; letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.float-actions { display: flex; gap: 2px; }
+.icon-btn {
+  width: 22px; height: 20px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--line); background: var(--panel); border-radius: var(--radius);
+  cursor: pointer; font-size: 12px; line-height: 1; color: var(--ink-2);
+}
+.icon-btn:hover { border-color: var(--ink-2); color: var(--ink); }
+.float-body { padding: 8px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.float-win.is-collapsed .float-body { display: none; }
+.float-win section h4 { font-size: 12px; margin-bottom: 4px; color: var(--ink); border-left: 2px solid var(--accent); padding-left: 5px; }
+.win-hint { font-size: 11px; color: var(--muted); line-height: 1.5; }
+
+.btn {
+  padding: 4px 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink);
+  border-radius: var(--radius); cursor: pointer; font-size: 12px; white-space: nowrap;
+}
+.btn:hover { border-color: var(--ink-2); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn-primary:hover { background: var(--accent); filter: brightness(0.94); }
+.btn-primary.is-running { background: var(--amber); border-color: var(--amber); color: #1a1200; }
+.btn-mini { padding: 2px 7px; font-size: 11px; }
+.btn-row { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.seg-row { display: flex; gap: 0; flex-wrap: wrap; }
+.seg {
+  padding: 2px 7px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink-2);
+  cursor: pointer; font-size: 11px; margin-left: -1px; border-radius: 0;
+}
+.seg:first-child { margin-left: 0; border-radius: var(--radius) 0 0 var(--radius); }
+.seg:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+.seg.is-on { background: var(--teal); border-color: var(--teal); color: #fff; position: relative; z-index: 1; }
+.seg:disabled { opacity: 0.45; cursor: not-allowed; }
+.chk { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--ink-2); cursor: pointer; }
+.chk input { accent-color: var(--teal); }
+.chk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; margin-bottom: 5px; }
+.chip-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+.chip {
+  padding: 3px 4px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink-2);
+  border-radius: var(--radius); cursor: pointer; font-size: 11px; text-align: center;
+}
+.chip.is-on { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.kv { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--ink-2); font-family: var(--mono); }
+.meter { height: 7px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; margin: 3px 0; }
+.meter-fill { display: block; height: 100%; transition: width 0.2s; }
+.tone-bad { background: var(--red); }
+.tone-warn { background: var(--amber); }
+.tone-ok { background: var(--green); }
+.threshold { display: flex; flex-direction: column; gap: 8px; }
+.threshold section { border-bottom: 1px dashed var(--line-2); padding-bottom: 6px; }
+.house-list { max-height: 116px; overflow: auto; font-size: 11px; font-family: var(--mono); }
+.house-list li { padding: 1px 3px; border-left: 2px solid transparent; }
+.house-list li.is-bad { color: var(--red); border-left-color: var(--red); }
+.house-list li.is-moved { color: var(--blue); border-left-color: var(--blue); }
+
+.contour-wrap { display: flex; flex-direction: column; gap: 4px; }
+.contour-canvas { width: 100%; aspect-ratio: 1 / 1; display: block; border: 1px solid var(--line); border-radius: var(--radius); cursor: crosshair; touch-action: none; }
+.contour-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.profile-wrap { display: flex; flex-direction: column; gap: 5px; }
+.profile-canvas { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: var(--radius); }
+.stat-row { display: flex; flex-wrap: wrap; gap: 4px 10px; font-family: var(--mono); font-size: 11px; color: var(--ink-2); }
+
+.borehole { display: flex; flex-direction: column; gap: 6px; }
+.borehole-svg { width: 100%; height: auto; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink-2); }
+.bore-list { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; }
+.bore-list div { display: flex; justify-content: space-between; gap: 4px; font-size: 11px; border-bottom: 1px dotted var(--line-2); }
+.bore-list dt { color: var(--muted); }
+.bore-list dd { font-family: var(--mono); color: var(--ink); }
+.borehole-empty { display: flex; flex-direction: column; gap: 6px; }
+
+.inspector { display: flex; flex-direction: column; gap: 8px; }
+.inspector section { border-bottom: 1px dashed var(--line-2); padding-bottom: 6px; }
+.slider-row { display: grid; grid-template-columns: 88px 1fr 46px; align-items: center; gap: 5px; font-size: 11px; color: var(--ink-2); margin: 2px 0; }
+.slider-row input[type="range"] { width: 100%; accent-color: var(--teal); }
+.slider-row em { font-style: normal; font-family: var(--mono); text-align: right; font-size: 10px; color: var(--ink); }
+
+.plans { display: flex; flex-direction: column; gap: 6px; }
+.plan-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.plan-table th, .plan-table td { border: 1px solid var(--line-2); padding: 3px 5px; text-align: left; }
+.plan-table th { background: var(--panel-2); font-weight: 600; }
+.plan-table td.is-better { color: var(--green); font-weight: 700; }
+.plan-table td.is-worse { color: var(--red); font-weight: 700; }

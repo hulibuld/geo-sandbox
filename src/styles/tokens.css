@@ -1,38 +1,88 @@
-/* src/styles/tokens.css —— 测绘仪器美学设计令牌（黑白双主题，默认跟随系统）。 */
-:root,
-html[data-theme="light"] {
-  --bg-canvas: #dcd9cf;
-  --surface: #f4f1ea;
-  --surface-2: #e7e3d8;
-  --surface-hover: #dcd7ca;
-  --ink: #16191c;
-  --muted: #525961;
-  --border: #24292e;
-  --border-soft: #b8b2a3;
-  --accent: #b83227;
-  --accent-ink: #ffffff;
-  --accent-2: #1d5978;
-  --ok: #25683d;
-  --warn: #b5651d;
-  --shadow-hard: #24292e;
-  --font-sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-serif: "Noto Serif SC", "Songti SC", Georgia, serif;
-  --font-mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+/* src/styles/tokens.css —— 图册 / 夜间 / 投影 三套主题变量与全局基础重置。 */
+:root {
+  --bg: #e9e4d8;
+  --bg-2: #f4f1e8;
+  --panel: #fbf9f3;
+  --panel-2: #efeadf;
+  --ink: #182026;
+  --ink-2: #3b4752;
+  --muted: #6b7680;
+  --line: #c9c1b0;
+  --line-2: #e0d9c9;
+  --accent: #b5462f;
+  --accent-ink: #fff8f0;
+  --teal: #0e5a78;
+  --green: #2e8b57;
+  --amber: #b4690e;
+  --red: #b3261e;
+  --blue: #1d64d8;
+  --shadow: 0 10px 26px rgba(24, 32, 38, 0.16);
+  --radius: 2px;
+  --font: "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --scale-font: 1;
+  --hud-h: 88px;
+  --dock-h: 150px;
 }
-
-html[data-theme="dark"] {
-  --bg-canvas: #14181d;
-  --surface: #1c2127;
-  --surface-2: #242b33;
-  --surface-hover: #2d3540;
-  --ink: #e9edf2;
-  --muted: #909aa6;
-  --border: #55606e;
-  --border-soft: #313944;
-  --accent: #d94c3d;
-  --accent-ink: #ffffff;
-  --accent-2: #4c9cc7;
-  --ok: #46a868;
-  --warn: #d8903c;
-  --shadow-hard: #080a0d;
+[data-theme="night"] {
+  --bg: #10161e;
+  --bg-2: #161f2a;
+  --panel: #1a2431;
+  --panel-2: #202c3b;
+  --ink: #e7eef5;
+  --ink-2: #bccadb;
+  --muted: #8b9aad;
+  --line: #33455a;
+  --line-2: #2a394b;
+  --accent: #d9714f;
+  --accent-ink: #1a0e08;
+  --teal: #58b6d9;
+  --green: #58c184;
+  --amber: #e0a43a;
+  --red: #e06058;
+  --blue: #6ea6ff;
+  --shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
 }
+[data-theme="projector"] {
+  --bg: #ffffff;
+  --bg-2: #f7f7f5;
+  --panel: #ffffff;
+  --panel-2: #f0f0ed;
+  --ink: #000000;
+  --ink-2: #1f1f1f;
+  --muted: #4a4a4a;
+  --line: #8f8f8f;
+  --line-2: #d4d4d4;
+  --accent: #a82412;
+  --accent-ink: #ffffff;
+  --teal: #084b66;
+  --green: #126b3a;
+  --amber: #8a4b00;
+  --red: #a8150c;
+  --blue: #0d4fb5;
+  --shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+  --scale-font: 1.08;
+}
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body {
+  font-family: var(--font);
+  font-size: calc(13px * var(--scale-font));
+  color: var(--ink);
+  background: var(--bg);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+button, select, input { font: inherit; color: inherit; }
+h1, h2, h3, h4, p, ul, ol, dl, dd { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.muted { color: var(--muted); font-size: 11px; }
+:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
