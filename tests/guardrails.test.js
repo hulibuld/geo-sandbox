@@ -82,9 +82,9 @@ describe('V5 guardrails', () => {
     expect(bad).toEqual([]);
   });
 
-  it('三语主词典 key 完全对齐、无空值、无 HTML、≤340 个 key、每份 ≤350 行', () => {
+  it('三语主词典 key 完全对齐、无空值、无 HTML、≤360 个 key、每份 ≤350 行', () => {
     const base = Object.keys(DICT['zh-CN']).sort();
-    expect(base.length).toBeLessThanOrEqual(340);
+    expect(base.length).toBeLessThanOrEqual(360);
     for (const loc of LOCALES) {
       expect(Object.keys(DICT[loc]).sort(), loc).toEqual(base);
       for (const k of base) {

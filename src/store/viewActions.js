@@ -24,6 +24,17 @@ export function setCameraMoving(v) {
   notify();
 }
 export function setProfilePanelOpen(v) { getState().profilePanelOpen = !!v; notify(); }
+// 右侧停靠栏的展开态（图标 / 图标+名称+说明）记在本地，下次打开沿用。
+const RAIL_KEY = 'geo_v5_rail_expanded';
+export function initRailExpanded() {
+  try { return localStorage.getItem(RAIL_KEY) === '1'; } catch (e) { return false; }
+}
+export function setRailExpanded(v) {
+  const s = getState();
+  s.railExpanded = !!v;
+  try { localStorage.setItem(RAIL_KEY, v ? '1' : '0'); } catch (e) { /* 本次会话生效 */ }
+  notify();
+}
 export function setMuted(v) {
   const s = getState();
   s.muted = !!v;

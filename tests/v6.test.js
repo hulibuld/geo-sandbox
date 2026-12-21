@@ -19,6 +19,7 @@ import {
   riverSurge, riverWidth, riverMud, RIVER_WIDTH_BASE, RIVER_WIDTH_FLOOD,
 } from '../src/scene/RiverOverlay.js';
 import { createWindSandLayer } from '../src/scene/WindSandLayer.js';
+import { legendColor, elevRamp } from '../src/core/layerColors.js';
 import zhCN from '../src/i18n/zh-CN.js';
 import zhTW from '../src/i18n/zh-TW.js';
 import en from '../src/i18n/en.js';
@@ -59,9 +60,9 @@ describe('V6 画质双档与天空物理', () => {
     const midnight = bodyDirection(0);
     expect(noon.elevDeg).toBeGreaterThan(60);
     expect(midnight.elevDeg).toBeLessThan(-60);
-    const stNoon = computeSkyState(12, 0, 'atlas');
-    const stNight = computeSkyState(0, 0, 'atlas');
-    const stDusk = computeSkyState(17.2, 0, 'atlas');
+    const stNoon = computeSkyState(12, 0);
+    const stNight = computeSkyState(0, 0);
+    const stDusk = computeSkyState(17.2, 0);
     expect(stNoon.dayFactor).toBeGreaterThan(0.95);
     expect(stNight.nightFactor).toBeGreaterThan(0.95);
     expect(stDusk.goldenHour).toBeGreaterThan(0.2);
@@ -71,8 +72,8 @@ describe('V6 画质双档与天空物理', () => {
   });
 
   it('暴雨压暗日光并抬高谷雾', () => {
-    const clear = computeSkyState(10, 0, 'atlas');
-    const storm = computeSkyState(10, 1, 'atlas');
+    const clear = computeSkyState(10, 0);
+    const storm = computeSkyState(10, 1);
     expect(storm.lightIntensity).toBeLessThan(clear.lightIntensity);
     expect(storm.valleyFogStrength).toBeGreaterThan(clear.valleyFogStrength);
   });
@@ -165,9 +166,9 @@ describe('V6 示坡线、着色器、诊断与侵蚀', () => {
 });
 
 describe('V6 三语词典', () => {
-  it('三语条目对齐、数量不超过 340 且行数不超过 350', () => {
+  it('三语条目对齐、数量不超过 360 且行数不超过 350', () => {
     const zk = Object.keys(zhCN);
-    expect(zk.length).toBeLessThanOrEqual(340);
+    expect(zk.length).toBeLessThanOrEqual(360);
     expect(Object.keys(zhTW).sort()).toEqual(zk.slice().sort());
     expect(Object.keys(en).sort()).toEqual(zk.slice().sort());
     for (const k of zk) {
@@ -324,6 +325,8 @@ describe('V6.1 底层与 3D 渲染引擎返工验收', () => {
     }
     expect(over).toEqual([]);
     expect(lineCount('src/scene/treeBuilder.js')).toBeLessThanOrEqual(180);
+    expect(lineCount('src/scene/treeFoliage.js')).toBeLessThanOrEqual(200);
+    expect(lineCount('src/scene/soft3d.js')).toBeLessThanOrEqual(350);
     expect(lineCount('src/scene/csmShadow.js')).toBeLessThanOrEqual(90);
     expect(lineCount('src/scene/WindSandLayer.js')).toBeLessThanOrEqual(140);
     const manifest = createHash('sha256');
@@ -337,6 +340,108 @@ describe('V6.1 底层与 3D 渲染引擎返工验收', () => {
       manifest.update(readFileSync(join(ROOT, f)));
       manifest.update('\0');
     }
-    expect(manifest.digest('hex')).toBe('65818032ce61afa7aeaaf2a4ce277d4cfc428ea26934d0be4e851d8f45d95a5e');
+    expect(manifest.digest('hex')).toBe('07a6fefb8efc2491442bc7474fcdf39c9d54b6301edd45e5152812569ebf7d9c');
+  });
+});
+
+describe('V6.3 视觉与交互返工验收', () => {
+  it('主题只剩明暗两套：存储迁移、令牌与画布配色都不再留三套主题', () => {
+    const acts = read('src/store/geoActions.js');
+    expect(acts).toMatch(/export const THEMES = \['light', 'dark'\]/);
+    expect(acts).toMatch(/LEGACY_THEME = \{ atlas: 'light', projector: 'light', night: 'dark' \}/);
+    const tokens = read('src/styles/tokens.css');
+    expect(tokens).toMatch(/\[data-theme="dark"\]/);
+    expect(tokens).not.toMatch(/projector|night/);
+    const pal = read('src/ui/canvasTheme.js');
+    expect(pal).not.toMatch(/PROJECTOR/);
+    expect(pal).toMatch(/theme === 'dark' \? DARK : LIGHT/);
+  });
+
+  it('夜景是暗色调而不是全黑：夜间曝光、月光与环境光都留在可读量级', () => {
+    const night = computeSkyState(0, 0);
+    const noon = computeSkyState(12, 0);
+    expect(night.exposure).toBeGreaterThanOrEqual(0.6);
+    expect(night.lightIntensity).toBeGreaterThanOrEqual(0.6);
+    expect(night.hemiIntensity).toBeGreaterThanOrEqual(0.8);
+    expect(night.exposure).toBeLessThan(noon.exposure);
+    expect(night.lightIntensity).toBeLessThan(noon.lightIntensity);
+  });
+
+  it('A–B 线与测距线是屏幕空间等宽线，不再建带状网格', () => {
+    const src = read('src/scene/GeoOverlays.js');
+    expect(src).toMatch(/from 'three\/addons\/lines\/Line2\.js'/);
+    expect(src).toMatch(/new LineMaterial\(/);
+    expect(src).toMatch(/depthWrite: false/);
+    expect(src).not.toMatch(/buildStrip|ribbonOuter|ribbonInner/);
+  });
+
+  it('日月带炫光晕影并跟随相机，云层是柔边云瓣面片', () => {
+    const atm = read('src/scene/Atmosphere.js');
+    expect(atm).toMatch(/BODY_FRAG/);
+    expect(atm).toMatch(/corona/);
+    expect(atm).toMatch(/burst/);
+    expect(atm).toMatch(/camera\.position/);
+    expect(atm).toMatch(/addScaledVector\(vDir, BODY_DIST\)/);
+    expect(atm).toMatch(/VISUAL_GAIN/);
+    const cloud = read('src/scene/CloudLayer.js');
+    expect(cloud).toMatch(/InstancedBufferGeometry/);
+    expect(cloud).toMatch(/fbm/);
+    expect(cloud).not.toMatch(/SphereGeometry/);
+  });
+
+  it('顶栏去掉状态胶囊、测距进顶栏、右上角设置面板、停靠栏可展开', () => {
+    const hud = read('src/ui/TopHud.jsx');
+    expect(hud).not.toMatch(/status-pill/);
+    expect(hud).toMatch(/act\.toggleMeasure/);
+    expect(hud).toMatch(/SettingsPopover/);
+    const pop = read('src/ui/SettingsPopover.jsx');
+    expect(pop).toMatch(/set\.quality/);
+    expect(pop).toMatch(/set\.locale/);
+    expect(pop).toMatch(/set\.theme/);
+    expect(pop).toMatch(/openModal\('citations'\)/);
+    const rail = read('src/ui/RightToolRail.jsx');
+    expect(rail).toMatch(/setRailExpanded/);
+    expect(rail).toMatch(/rail-text/);
+    const keys = ['rail.expand', 'rail.collapse', 'rail.inspector.d', 'rail.mapprofile.d',
+      'rail.threshold.d', 'rail.borehole.d', 'rail.compare.d'];
+    for (const k of keys) {
+      expect(zhCN[k], k).toBeTruthy();
+      expect(zhTW[k], k).toBeTruthy();
+      expect(en[k], k).toBeTruthy();
+    }
+    for (const loc of [zhCN, zhTW, en]) {
+      expect(loc['status.ready']).toBeUndefined();
+      expect(loc['theme.atlas']).toBeUndefined();
+      expect(loc['rail.measure']).toBeUndefined();
+    }
+  });
+
+  it('加回最初版本的三项：平面指北针、专题图层图例、软件 3D 降级渲染', () => {
+    const compass = read('src/ui/Compass.jsx');
+    expect(compass).toMatch(/compassPoint/);
+    expect(compass).toMatch(/compass\.n/);
+    const legend = read('src/ui/LayerLegend.jsx');
+    expect(legend).toMatch(/legendColor/);
+    for (let layer = 1; layer <= 8; layer++) {
+      const c = legendColor(layer, 0.5);
+      expect(c.length).toBe(3);
+      for (const v of c) expect(v >= 0 && v <= 1).toBe(true);
+    }
+    for (const v of [0, 0.3, 0.6, 1]) {
+      const c = elevRamp(v);
+      expect(c.length).toBe(3);
+      for (const ch of c) expect(ch >= 0 && ch <= 1).toBe(true);
+    }
+    const soft = read('src/scene/soft3d.js');
+    expect(soft).toMatch(/export function createSoftScene/);
+    expect(soft).toMatch(/viewBridge\.startABDrag/);
+    const softDraw = read('src/scene/softDraw.js');
+    expect(softDraw).toMatch(/strokePts/);
+    expect(softDraw).toMatch(/fillLayerValues/);
+    const app = read('src/App.jsx');
+    expect(app).toMatch(/createSoftScene/);
+    expect(app).toMatch(/webgl2Available/);
+    expect(app).toMatch(/<Compass \/>/);
+    expect(app).toMatch(/<LayerLegend \/>/);
   });
 });

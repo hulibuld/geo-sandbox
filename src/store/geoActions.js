@@ -13,20 +13,23 @@ import {
 } from './sandboxStore.js';
 export * from './exportActions.js';
 
-export const THEMES = ['atlas', 'night', 'projector'];
+export const THEMES = ['light', 'dark'];
 export const LOCALE_TAGS = ['zh-CN', 'zh-TW', 'en'];
 const THEME_KEY = 'geo_v5_theme';
+// 旧版本存过的三套主题名：图册/投影并入明亮，夜间并入暗色。
+const LEGACY_THEME = { atlas: 'light', projector: 'light', night: 'dark' };
 const themeListeners = new Set();
 
 function applyThemeAttr(theme) {
   if (typeof document !== 'undefined') document.documentElement.setAttribute('data-theme', theme);
 }
 export function initTheme() {
-  let theme = 'atlas';
+  let theme = 'light';
   try {
     const v = localStorage.getItem(THEME_KEY);
     if (THEMES.includes(v)) theme = v;
-  } catch (e) { /* 默认图册 */ }
+    else if (LEGACY_THEME[v]) theme = LEGACY_THEME[v];
+  } catch (e) { /* 默认明亮 */ }
   applyThemeAttr(theme);
   return theme;
 }
@@ -308,6 +311,7 @@ export function toggleMute() {
 }
 export function openModal(name) { getState().modal = name; notify(); }
 export function closeModal() { getState().modal = null; notify(); }
+export function setSettingsOpen(open) { getState().settingsOpen = !!open; notify(); }
 export function demoLandform(id) {
   if (getState().mode !== 'lab') selectScenario('free_sandbox');
   switchLandformAction(id);

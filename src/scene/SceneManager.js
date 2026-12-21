@@ -70,7 +70,7 @@ export function createSceneManager(canvas) {
   scene.add(hazard.group);
   const brush = createBrushPreview();
   scene.add(brush.mesh);
-  const atm = createAtmosphere(scene, renderer);
+  const atm = createAtmosphere(scene, renderer, camera);
   const rig = createCameraRig(camera, controls);
   let moveTimer = 0;
   controls.addEventListener('start', () => {

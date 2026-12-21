@@ -28,7 +28,7 @@ let lastBaselineKey = '';
 let erodeRaf = 0;
 
 const state = {
-  scenarioId: DEFAULT_SCENARIO_ID, mode: 'defense', theme: 'atlas', landformId: 'alpine',
+  scenarioId: DEFAULT_SCENARIO_ID, mode: 'defense', theme: 'light', landformId: 'alpine',
   partId: '', duneKind: 'barchan', singlePeak: true, seed: 0, ve: 1, gridN: 129,
   soil: 'loam', soilZ: 2, baseVeg: 1, windDirDeg: 45, windSpeed: 6, seaTemp: 20, sunHour: 8,
   rain: 85, budget: 100, budgetMax: 100, running: false, done: false, eroding: false,
@@ -47,7 +47,7 @@ const state = {
   houses: [], houseCounts: { total: 0, origSafe: 0, relocated: 0, damaged: 0 }, hoverHouse: null,
   undoDepth: 0, version: 0, locale: 'zh-CN', camSeq: 0, focus: null,
   compareOpen: false, beforeShot: null, afterShot: null, plans: { A: null, B: null },
-  camPreset: 'persp', autoOrbit: false, muted: false,
+  camPreset: 'persp', autoOrbit: false, muted: false, settingsOpen: false, railExpanded: false, soft3d: false,
 };
 
 // keepAndRetry：清除暴雨演进态与受损标记，完整保留已建工程、搬迁新址与剩余预算。

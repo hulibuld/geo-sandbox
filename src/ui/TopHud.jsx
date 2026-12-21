@@ -1,20 +1,18 @@
-// src/ui/TopHud.jsx —— 顶栏三行：指挥条（品牌 / 模式 / 主操作 / 次级工具）、9 专题图层条、上下文与机位条。
+// src/ui/TopHud.jsx —— 顶栏三行：指挥条（品牌 / 模式 / 主操作 / 测距 / 导出 / 设置）、9 专题图层条、上下文与机位条。
 import { useRef, useEffect } from 'preact/hooks';
 import { useStore, useLocaleTick } from '../store/hooks.js';
 import { SCENARIOS, FREE_LANDFORMS, PART_PRESETS, DUNE_KINDS, scenarioById } from '../core/scenarios.js';
 import { t } from '../i18n/index.js';
 import { selectScenario } from '../store/sandboxStore.js';
-import { setQuality, setMuted } from '../store/viewActions.js';
+import { setMuted } from '../store/viewActions.js';
 import * as act from '../store/geoActions.js';
 import Icon from './icons.jsx';
+import SettingsPopover from './SettingsPopover.jsx';
 
 const LAYERS = [
   [0, 'layer.real'], [1, 'layer.fos'], [2, 'layer.slope'], [3, 'layer.aspect'],
   [4, 'layer.flow'], [5, 'layer.elev'], [6, 'layer.temp'], [7, 'layer.precip'], [8, 'layer.erode'],
 ];
-const THEMES = [['atlas', 'theme.atlas'], ['night', 'theme.night'], ['projector', 'theme.projector']];
-const LOCALES = [['zh-CN', '简'], ['zh-TW', '繁'], ['en', 'EN']];
-const QUALITIES = [['normal', 'q.normal', 'qualityNormal'], ['ultra', 'q.ultra', 'qualityUltra']];
 
 export default function TopHud() {
   const s = useStore();
@@ -22,8 +20,6 @@ export default function TopHud() {
   const fileRef = useRef(null);
   const sc = scenarioById(s.scenarioId);
   const lab = s.mode === 'lab';
-  const live = s.eroding || s.running;
-  const statusKey = s.eroding ? 'status.eroding' : s.running ? 'status.running' : s.done ? 'status.done' : 'status.ready';
   const viewMode = s.viewMode | 0;
 
   // 导出菜单：点击菜单以外的任意位置即收起
@@ -46,7 +42,6 @@ export default function TopHud() {
             <strong>{t('app.title')}</strong>
             <small>{t(sc.i18nKey)} · {s.gridN}×{s.gridN}</small>
           </div>
-          <span class={`status-pill${live ? ' is-live' : s.done ? ' is-done' : ''}`} role="status">{t(statusKey)}</span>
         </div>
 
         <div class="hud-modes">
@@ -77,13 +72,21 @@ export default function TopHud() {
           >
             <Icon name="lecture" size={14} />{t('top.lecture')}
           </button>
+          <button
+            type="button"
+            class={`hud-btn is-major${s.measureMode ? ' is-on' : ''}`}
+            aria-pressed={s.measureMode}
+            onClick={act.toggleMeasure}
+          >
+            <Icon name="measure" size={14} />{t('top.measure')}
+          </button>
           <div class="export-wrap">
             <button
               type="button"
               class={`hud-btn is-major${s.exportOpen ? ' is-on' : ''}`}
               aria-expanded={s.exportOpen}
               aria-haspopup="menu"
-              onClick={() => act.setExportOpen(!s.exportOpen)}
+              onClick={() => { act.setSettingsOpen(false); act.setExportOpen(!s.exportOpen); }}
             >
               <Icon name="export" size={14} />{t('top.export')}<Icon name="chevronDown" size={12} />
             </button>
@@ -114,21 +117,6 @@ export default function TopHud() {
           {s.showFps && (
             <span class="readout on-bar" aria-live="off"><i>FPS</i><b>{s.liveFps || 0}</b></span>
           )}
-          <div class="bar-seg" role="group" aria-label={t('q.normal')}>
-            {QUALITIES.map(([id, key, icon]) => (
-              <button
-                key={id}
-                type="button"
-                class={`is-icon${s.quality === id ? ' is-on' : ''}`}
-                data-tip={t(key)}
-                aria-label={t(key)}
-                aria-pressed={s.quality === id}
-                onClick={() => setQuality(id)}
-              >
-                <Icon name={icon} size={14} />
-              </button>
-            ))}
-          </div>
           <button
             type="button"
             class={`hud-btn is-icon${s.muted ? ' is-on' : ''}`}
@@ -139,31 +127,19 @@ export default function TopHud() {
           >
             <Icon name={s.muted ? 'mute' : 'unmute'} size={15} />
           </button>
-          <div class="bar-seg" role="group" aria-label={t('hud.locale')}>
-            {LOCALES.map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                class={s.locale === id ? 'is-on' : ''}
-                aria-pressed={s.locale === id}
-                onClick={() => act.setLocaleAction(id)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <div class="bar-seg" role="group" aria-label={t('hud.theme')}>
-            {THEMES.map(([id, key]) => (
-              <button
-                key={id}
-                type="button"
-                class={s.theme === id ? 'is-on' : ''}
-                aria-pressed={s.theme === id}
-                onClick={() => act.setTheme(id)}
-              >
-                {t(key)}
-              </button>
-            ))}
+          <div class="settings-wrap">
+            <button
+              type="button"
+              class={`hud-btn is-icon${s.settingsOpen ? ' is-on' : ''}`}
+              data-tip={t('set.title')}
+              aria-label={t('set.title')}
+              aria-expanded={s.settingsOpen}
+              aria-haspopup="dialog"
+              onClick={() => { act.setExportOpen(false); act.setSettingsOpen(!s.settingsOpen); }}
+            >
+              <Icon name="settings" size={15} />
+            </button>
+            <SettingsPopover />
           </div>
         </div>
       </div>

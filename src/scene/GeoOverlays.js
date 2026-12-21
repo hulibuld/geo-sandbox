@@ -1,8 +1,11 @@
-// src/scene/GeoOverlays.js —— 等高线/示坡线、A–B 贴地采样带与立杆、测距尺、钻孔标钉、公里格网、风矢、部位标钉。
+// src/scene/GeoOverlays.js —— 等高线/示坡线、A–B 贴地屏幕空间等宽线与立杆、测距尺、钻孔标钉、公里格网、风矢、部位标钉。
 import {
-  Group, BufferGeometry, BufferAttribute, Float32BufferAttribute, LineSegments, Line, LineBasicMaterial,
-  Mesh, MeshBasicMaterial, CylinderGeometry, SphereGeometry, ConeGeometry, Vector3, DoubleSide,
+  Group, BufferGeometry, Float32BufferAttribute, LineSegments, Line, LineBasicMaterial,
+  Mesh, MeshBasicMaterial, CylinderGeometry, SphereGeometry, ConeGeometry,
 } from 'three';
+import { Line2 } from 'three/addons/lines/Line2.js';
+import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { contourSegments, sampleLine } from '../core/physics/core.js';
 import { contourStepM, partLabels } from '../core/geoAnalysis.js';
 import { heightToY } from './TerrainMesh.js';
@@ -11,6 +14,22 @@ function lineSegs(positions, color, opacity = 1) {
   const geo = new BufferGeometry();
   geo.setAttribute('position', new Float32BufferAttribute(positions, 3));
   return new LineSegments(geo, new LineBasicMaterial({ color, transparent: opacity < 1, opacity }));
+}
+
+// fatLine：屏幕空间等宽线（宽度按像素算，不随远近变粗细）——画出来是「图上的线」，不是地形的又一块模型。
+function fatLine(color, width, { opacity = 1, depthTest = true, dashed = false, order = 4 } = {}) {
+  const mat = new LineMaterial({
+    color, linewidth: width, transparent: true, opacity, depthTest, depthWrite: false, dashed,
+    dashSize: 0.022, gapSize: 0.014,
+  });
+  mat.polygonOffset = true;
+  mat.polygonOffsetFactor = -2;
+  mat.polygonOffsetUnits = -2;
+  const line = new Line2(new LineGeometry(), mat);
+  line.frustumCulled = false;
+  line.renderOrder = order;
+  line.visible = false;
+  return line;
 }
 
 export function createGeoOverlays(scene) {
@@ -23,11 +42,11 @@ export function createGeoOverlays(scene) {
   const partGroup = new Group();
   group.add(contourGroup, hachGroup, kmGroup, windGroup, partGroup);
 
-  const poleMatA = new MeshBasicMaterial({ color: '#e23b2a' });
+  const poleMatA = new MeshBasicMaterial({ color: '#d6382b' });
   const poleMatB = new MeshBasicMaterial({ color: '#2468e8' });
-  const poleGeo = new CylinderGeometry(0.009, 0.009, 0.26, 10);
-  const capGeo = new SphereGeometry(0.022, 12, 10);
-  const ringGeo = new CylinderGeometry(0.042, 0.042, 0.006, 18);
+  const poleGeo = new CylinderGeometry(0.006, 0.006, 0.26, 10);
+  const capGeo = new SphereGeometry(0.018, 12, 10);
+  const ringGeo = new CylinderGeometry(0.034, 0.034, 0.006, 18);
   function makePole(mat) {
     const g = new Group();
     const pole = new Mesh(poleGeo, mat);
@@ -42,25 +61,20 @@ export function createGeoOverlays(scene) {
   const poleA = makePole(poleMatA);
   const poleB = makePole(poleMatB);
   group.add(poleA, poleB);
-  const ribbon = new Group();
-  const ribbonOuter = new Mesh(new BufferGeometry(), new MeshBasicMaterial({
-    color: '#161b20', side: DoubleSide, transparent: true, opacity: 0.92,
-  }));
-  const ribbonInner = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: '#d6382b', side: DoubleSide }));
-  ribbonOuter.frustumCulled = false;
-  ribbonInner.frustumCulled = false;
-  ribbonOuter.renderOrder = 3;
-  ribbonInner.renderOrder = 4;
-  ribbon.add(ribbonOuter, ribbonInner);
-  group.add(ribbon);
-  const measLine = new Line(new BufferGeometry(), new LineBasicMaterial({ color: '#e6a100' }));
+  // A–B 线两层：深色描边 + 红色线芯，都做深度测试——被山体挡住的部分就让它被挡住，线始终贴在地表上。
+  const abCase = fatLine('#141a20', 7.5, { order: 4 });
+  const abCore = fatLine('#e03a2a', 4, { order: 5 });
+  const measCase = fatLine('#141a20', 6, { order: 4 });
+  const measCore = fatLine('#e6a100', 3.2, { dashed: true, order: 5 });
   const measA = makePole(new MeshBasicMaterial({ color: '#e6a100' }));
   const measB = makePole(new MeshBasicMaterial({ color: '#e6a100' }));
   measA.scale.setScalar(0.7);
   measB.scale.setScalar(0.7);
-  group.add(measLine, measA, measB);
+  group.add(abCase, abCore, measCase, measCore, measA, measB);
   const borePin = makePole(new MeshBasicMaterial({ color: '#7a2fa0' }));
   group.add(borePin);
+  const abLines = [abCase, abCore];
+  const measLines = [measCase, measCore];
 
   let cGrid = null;
   let cVe = -1;
@@ -205,65 +219,48 @@ export function createGeoOverlays(scene) {
     pole.position.set(pt[0], groundY(sim, pt[0], pt[1], terrain), -pt[1]);
   }
 
-  function buildStrip(sim, a, b, terrain, halfW, lift) {
-    const grid = sim.grid;
-    const sl = sampleLine(grid, a, b, 96);
-    const pos = new Float32Array(sl.n * 6);
-    const idx = new Uint16Array((sl.n - 1) * 6);
-    for (let k = 0; k < sl.n; k++) {
-      const [wx, wy] = grid.toWorld(sl.i[k], sl.j[k]);
-      const [px, py] = grid.toWorld(sl.i[Math.max(0, k - 1)], sl.j[Math.max(0, k - 1)]);
-      const [qx, qy] = grid.toWorld(sl.i[Math.min(sl.n - 1, k + 1)], sl.j[Math.min(sl.n - 1, k + 1)]);
-      let tx = qx - px;
-      let ty = qy - py;
-      const tl = Math.hypot(tx, ty) || 1;
-      tx /= tl; ty /= tl;
-      const ox = -ty * halfW;
-      const oy = tx * halfW;
-      const y = groundY(sim, wx, wy, terrain) + lift;
-      const p0 = k * 6;
-      pos[p0] = wx + ox; pos[p0 + 1] = y; pos[p0 + 2] = -(wy + oy);
-      pos[p0 + 3] = wx - ox; pos[p0 + 4] = y; pos[p0 + 5] = -(wy - oy);
-      if (k < sl.n - 1) {
-        const q = k * 6;
-        const v = k * 2;
-        idx[q] = v; idx[q + 1] = v + 1; idx[q + 2] = v + 2;
-        idx[q + 3] = v + 1; idx[q + 4] = v + 3; idx[q + 5] = v + 2;
-      }
+  // setLinePts：三层线共用同一份几何（位置完全一样，只是材质与线宽不同）。
+  function setLinePts(lines, pts) {
+    const geo = new LineGeometry().setPositions(pts);
+    lines[0].geometry.dispose();
+    for (const ln of lines) {
+      ln.geometry = geo;
+      ln.computeLineDistances();
+      ln.visible = true;
     }
-    const geo = new BufferGeometry();
-    geo.setAttribute('position', new Float32BufferAttribute(pos, 3));
-    geo.setIndex(new BufferAttribute(idx, 1));
-    return geo;
   }
 
-  let ribbonSig = '';
-  function updateRibbon(sim, a, b, terrain) {
+  let abSig = '';
+  function updateAB(sim, a, b, terrain) {
     const sig = `${a[0].toFixed(4)},${a[1].toFixed(4)}|${b[0].toFixed(4)},${b[1].toFixed(4)}|${sim.version}|${sim.ve}|${sim.datum}`;
-    if (sig === ribbonSig) return;
-    ribbonSig = sig;
-    ribbonOuter.geometry.dispose();
-    ribbonInner.geometry.dispose();
-    ribbonOuter.geometry = buildStrip(sim, a, b, terrain, 0.031, 0.012);
-    ribbonInner.geometry = buildStrip(sim, a, b, terrain, 0.021, 0.015);
+    if (sig === abSig) return;
+    abSig = sig;
+    const grid = sim.grid;
+    const sl = sampleLine(grid, a, b, 96);
+    const pts = new Float32Array(sl.n * 3);
+    for (let k = 0; k < sl.n; k++) {
+      const [wx, wy] = grid.toWorld(sl.i[k], sl.j[k]);
+      pts[k * 3] = wx;
+      pts[k * 3 + 1] = groundY(sim, wx, wy, terrain) + 0.008;
+      pts[k * 3 + 2] = -wy;
+    }
+    setLinePts(abLines, pts);
   }
 
   function updateMeasure(sim, state, terrain) {
-    const ok = state.measureMode && state.measureA && state.measureB;
-    measLine.visible = !!ok;
-    measA.visible = !!(state.measureMode && state.measureA);
+    const on = !!state.measureMode;
+    const ok = on && state.measureA && state.measureB;
+    measCase.visible = measCore.visible = !!ok;
+    measA.visible = !!(on && state.measureA);
     measB.visible = !!ok;
-    if (!state.measureMode || !state.measureA) return;
+    if (!on || !state.measureA) return;
     placePole(measA, state.measureA, sim, terrain);
     if (!ok) return;
     placePole(measB, state.measureB, sim, terrain);
-    const geo = new BufferGeometry();
-    geo.setAttribute('position', new Float32BufferAttribute([
+    setLinePts(measLines, [
       state.measureA[0], groundY(sim, state.measureA[0], state.measureA[1], terrain) + 0.03, -state.measureA[1],
       state.measureB[0], groundY(sim, state.measureB[0], state.measureB[1], terrain) + 0.03, -state.measureB[1],
-    ], 3));
-    measLine.geometry.dispose();
-    measLine.geometry = geo;
+    ]);
   }
 
   function update(sim, state, dt, nowSec, terrain) {
@@ -297,7 +294,7 @@ export function createGeoOverlays(scene) {
 
     placePole(poleA, state.profile.a, sim, terrain);
     placePole(poleB, state.profile.b, sim, terrain);
-    updateRibbon(sim, state.profile.a, state.profile.b, terrain);
+    updateAB(sim, state.profile.a, state.profile.b, terrain);
     updateMeasure(sim, state, terrain);
     if (state.borehole) {
       const grid = sim.grid;
@@ -316,9 +313,10 @@ export function createGeoOverlays(scene) {
     clearGroup(kmGroup);
     clearGroup(windGroup);
     clearGroup(partGroup);
-    ribbonOuter.geometry.dispose();
-    ribbonInner.geometry.dispose();
-    measLine.geometry.dispose();
+    for (const ln of [...abLines, ...measLines]) {
+      ln.geometry.dispose();
+      ln.material.dispose();
+    }
   }
 
   return { update, dispose };

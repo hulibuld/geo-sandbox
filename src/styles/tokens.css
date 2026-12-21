@@ -1,5 +1,6 @@
-/* src/styles/tokens.css —— 三套主题设计令牌（测绘图幅工作台）、全局重置与基础排版。 */
-:root {
+/* src/styles/tokens.css —— 明/暗两套主题设计令牌（测绘图幅工作台）、全局重置与基础排版。 */
+:root,
+[data-theme="light"] {
   /* 顶栏：深炭青视觉锚点 */
   --bar: #1b2632;
   --bar-2: #222f3d;
@@ -55,83 +56,44 @@
   --t-slow: 260ms;
 }
 
-[data-theme="night"] {
-  --bar: #0d1318;
-  --bar-2: #131b22;
-  --bar-3: #1b252e;
-  --bar-line: #27343f;
-  --bar-ink: #e9eef3;
-  --bar-muted: #8fa1b3;
-  --bar-accent: #3ad0d8;
-  --bar-on: #e6edf3;
-  --bar-on-ink: #0d1318;
+/* 暗色：只是暗色调，不是全黑——面板、线条与次级文字都保留足够明度差，夜里也看得清 */
+[data-theme="dark"] {
+  --bar: #151d26;
+  --bar-2: #1b2530;
+  --bar-3: #253241;
+  --bar-line: #36475b;
+  --bar-ink: #eef3f8;
+  --bar-muted: #a6b6c8;
+  --bar-accent: #52d3da;
+  --bar-on: #e9eef4;
+  --bar-on-ink: #121a22;
 
-  --bg: #0f1419;
-  --panel: #171f26;
-  --panel-2: #1e2831;
-  --panel-3: #263240;
-  --ink: #e9eef3;
-  --ink-2: #c5d0dc;
-  --muted: #8a98a8;
-  --line: #3d4d5c;
-  --line-2: #2a3742;
+  --bg: #1a222c;
+  --panel: #212b36;
+  --panel-2: #293543;
+  --panel-3: #324052;
+  --ink: #eef3f8;
+  --ink-2: #d0dae5;
+  --muted: #a2b0c1;
+  --line: #4d5f74;
+  --line-2: #394959;
 
-  --accent: #22b8c4;
-  --accent-ink: #04262a;
-  --accent-soft: #12343a;
-  --teal: #22b8c4;
-  --green: #3fb37a;
-  --green-ink: #04220f;
-  --amber: #e0a53a;
-  --red: #ef6b6b;
-  --blue: #60a5fa;
+  --accent: #2bbfcb;
+  --accent-ink: #05272b;
+  --accent-soft: #16393f;
+  --teal: #2bbfcb;
+  --green: #46b982;
+  --green-ink: #04240f;
+  --amber: #e6ad45;
+  --red: #f07575;
+  --blue: #6faefc;
 
-  --readout-bg: #10313a;
-  --readout-line: #1f5a63;
-  --readout-ink: #86e6ee;
+  --readout-bg: #153843;
+  --readout-line: #256470;
+  --readout-ink: #93ebf2;
 
-  --shadow: 0 14px 30px rgba(0, 0, 0, 0.5);
-  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.4);
-}
-
-[data-theme="projector"] {
-  --bar: #000000;
-  --bar-2: #0a0a0a;
-  --bar-3: #161616;
-  --bar-line: #ffffff;
-  --bar-ink: #ffffff;
-  --bar-muted: #d6d6d6;
-  --bar-accent: #ffd400;
-  --bar-on: #ffd400;
-  --bar-on-ink: #000000;
-
-  --bg: #000000;
-  --panel: #000000;
-  --panel-2: #0c0c0c;
-  --panel-3: #181818;
-  --ink: #ffffff;
-  --ink-2: #f2f2f2;
-  --muted: #cfcfcf;
-  --line: #ffffff;
-  --line-2: #7d7d7d;
-
-  --accent: #ffd400;
-  --accent-ink: #000000;
-  --accent-soft: #1c1a00;
-  --teal: #ffd400;
-  --green: #52e08a;
-  --green-ink: #000000;
-  --amber: #ffd400;
-  --red: #ff6a5c;
-  --blue: #6cb8ff;
-
-  --readout-bg: #161500;
-  --readout-line: #ffd400;
-  --readout-ink: #ffd400;
-
-  --shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
-  --shadow-sm: 0 0 0 1px #ffffff;
-  --scale-font: 1.08;
+  --shadow: 0 14px 30px rgba(0, 0, 0, 0.42);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.34);
 }
 
 * { box-sizing: border-box; }

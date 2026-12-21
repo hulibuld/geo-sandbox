@@ -166,7 +166,7 @@ export function createSceneLayers(scene, material) {
     }
     if (lastTheme !== state.theme) {
       lastTheme = state.theme;
-      terrain.setWireColor(state.theme === 'night' ? '#22d3ee' : '#2b4452');
+      terrain.setWireColor(state.theme === 'dark' ? '#22d3ee' : '#2b4452');
     }
     const wm = state.wireMode | 0;
     const xray = wm === 2;

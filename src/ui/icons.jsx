@@ -183,6 +183,20 @@ const SHAPES = {
   ),
   profileLine: (<><path d="M4 4v16h16" /><path d="M4 15 9 9.5l3.5 3.5L16 8l4 5" /></>),
   orbit: (<><ellipse cx="12" cy="12" rx="9" ry="4.2" /><circle cx="19" cy="10" r="1.6" {...DOT} /></>),
+  railExpand: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" />
+      <path d="M15.5 4.5v15" />
+      <path d="M11.5 9.2 8 12l3.5 2.8" />
+    </>
+  ),
+  railCollapse: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" />
+      <path d="M15.5 4.5v15" />
+      <path d="M8 9.2 11.5 12 8 14.8" />
+    </>
+  ),
   qualityNormal: (<><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="2.6" {...DOT} /></>),
   qualityUltra: (
     <>

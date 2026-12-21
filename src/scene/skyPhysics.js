@@ -1,4 +1,4 @@
-// src/scene/skyPhysics.js —— 24 小时单日日月东升西落、Sky 物理参数、软阴影方向与科研可读夜景解算。
+// src/scene/skyPhysics.js —— 24 小时单日日月东升西落、Sky 物理参数、软阴影方向与「暗而不黑」的夜景解算。
 const DEG = Math.PI / 180;
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -24,7 +24,9 @@ export function bodyDirection(hour, phaseOffset = 0) {
   return { x: x / len, y: y / len, z: z / len, elevDeg: Math.asin(clamp(y / len, -1, 1)) / DEG };
 }
 
-export function computeSkyState(hour = 8.0, storm = 0, theme = 'atlas') {
+// computeSkyState：某一时刻的完整天空状态。夜景按「暗色调但看得清」解算——
+// 夜间曝光、月光与环境光都保留在白天的一半量级，只把色温压冷，不把亮度压到最低。
+export function computeSkyState(hour = 8.0, storm = 0) {
   const sun = bodyDirection(hour, 0);
   const moon = bodyDirection(hour, 12);
   const dayFactor = smooth(-5, 14, sun.elevDeg);
@@ -42,30 +44,30 @@ export function computeSkyState(hour = 8.0, storm = 0, theme = 'atlas') {
   ];
 
   const sunRgb = mixRgb([1.0, 0.58, 0.30], [1.0, 0.97, 0.92], smooth(2, 28, sun.elevDeg));
-  const moonRgb = [0.68, 0.80, 1.0];
+  const moonRgb = [0.74, 0.84, 1.0];
   let lightRgb = useSun ? sunRgb : moonRgb;
   let lightIntensity = useSun
     ? mix(0.42, 1.45, smooth(-1, 34, sun.elevDeg))
-    : mix(0.28, 0.46, smooth(0, 45, moon.elevDeg));
+    : mix(0.66, 0.98, smooth(0, 45, moon.elevDeg));
 
   const turbidity = mix(2.2, 8.5, goldenHour) + storm * 6.0;
-  const rayleigh = mix(0.6, 2.8, dayFactor) * mix(1.0, 0.25, storm);
+  const rayleigh = mix(0.9, 2.8, dayFactor) * mix(1.0, 0.25, storm);
   const mieCoefficient = mix(0.004, 0.018, goldenHour + storm * 0.5);
   const mieDirectionalG = 0.82;
-  const exposure = mix(0.28, theme === 'projector' ? 0.96 : 0.88, dayFactor) * mix(1.0, 0.65, storm);
+  const exposure = mix(0.64, 0.88, dayFactor) * mix(1.0, 0.74, storm);
 
   if (storm > 0.01) {
     const s = clamp(storm, 0, 1);
     lightRgb = mixRgb(lightRgb, [0.72, 0.78, 0.86], s * 0.75);
-    lightIntensity *= mix(1.0, 0.48, s);
+    lightIntensity *= mix(1.0, 0.52, s);
   }
 
-  const hemiSky = mixRgb([0.26, 0.36, 0.56], [0.80, 0.90, 1.0], dayFactor);
-  const hemiGround = mixRgb([0.14, 0.16, 0.20], [0.45, 0.41, 0.35], dayFactor);
-  const hemiIntensity = mix(0.42, 0.72, dayFactor) * mix(1.0, 0.78, storm);
+  const hemiSky = mixRgb([0.42, 0.52, 0.76], [0.80, 0.90, 1.0], dayFactor);
+  const hemiGround = mixRgb([0.21, 0.24, 0.31], [0.45, 0.41, 0.35], dayFactor);
+  const hemiIntensity = mix(0.88, 0.72, dayFactor) * mix(1.0, 0.8, storm);
 
-  const valleyFogStrength = clamp(goldenHour * 0.65 + nightFactor * 0.22 + storm * 0.55, 0, 0.90);
-  const valleyFogRgb = mixRgb([0.14, 0.20, 0.30], mixRgb([0.84, 0.89, 0.94], [0.96, 0.72, 0.50], goldenHour), dayFactor);
+  const valleyFogStrength = clamp(goldenHour * 0.65 + nightFactor * 0.2 + storm * 0.55, 0, 0.90);
+  const valleyFogRgb = mixRgb([0.20, 0.27, 0.40], mixRgb([0.84, 0.89, 0.94], [0.96, 0.72, 0.50], goldenHour), dayFactor);
 
   return {
     sun, moon, dayFactor, nightFactor, goldenHour,

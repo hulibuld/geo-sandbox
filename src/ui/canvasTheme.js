@@ -1,5 +1,5 @@
-// src/ui/canvasTheme.js —— 2D 画布（等高线平面图 / A–B 剖面图）配色：按主题取色，三套主题各自校色。
-const ATLAS = {
+// src/ui/canvasTheme.js —— 2D 画布（等高线平面图 / A–B 剖面图）配色：按明/暗两套主题取色。
+const LIGHT = {
   paper: '#fcfbf8',
   frame: '#b9b1a0',
   minor: '#8c5a32',
@@ -17,44 +17,24 @@ const ATLAS = {
   tagInk: '#fcfbf8',
 };
 
-const NIGHT = {
-  paper: '#141c26',
-  frame: '#3a4757',
-  minor: '#8a6b4a',
-  major: '#c9a97e',
-  hachure: '#b8966c',
-  label: '#d7c4a6',
-  stream: '#4d8fc4',
-  grid: '#2c3948',
-  axis: '#93a3b5',
-  ink: '#e8eef4',
-  fill: 'rgba(72,120,156,0.32)',
-  line: '#5fb3d6',
-  cross: '#c9d6e4',
-  tagBg: '#e8eef4',
-  tagInk: '#141c26',
-};
-
-const PROJECTOR = {
-  paper: '#000000',
-  frame: '#ffffff',
-  minor: '#8c8c8c',
-  major: '#ffffff',
-  hachure: '#ffffff',
-  label: '#ffd400',
-  stream: '#6cb8ff',
-  grid: '#3a3a3a',
-  axis: '#ffffff',
-  ink: '#ffffff',
-  fill: 'rgba(255,212,0,0.2)',
-  line: '#ffd400',
-  cross: '#ffffff',
-  tagBg: '#ffd400',
-  tagInk: '#000000',
+const DARK = {
+  paper: '#1c2631',
+  frame: '#4a5b6f',
+  minor: '#9a7a56',
+  major: '#d6b78c',
+  hachure: '#c4a276',
+  label: '#e2d0b4',
+  stream: '#5c9bd0',
+  grid: '#33414f',
+  axis: '#a3b2c3',
+  ink: '#eef3f8',
+  fill: 'rgba(84,134,172,0.34)',
+  line: '#6fc0e2',
+  cross: '#d3deea',
+  tagBg: '#eef3f8',
+  tagInk: '#1c2631',
 };
 
 export function canvasPalette(theme) {
-  if (theme === 'night') return NIGHT;
-  if (theme === 'projector') return PROJECTOR;
-  return ATLAS;
+  return theme === 'dark' ? DARK : LIGHT;
 }
