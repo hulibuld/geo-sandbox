@@ -29,12 +29,17 @@ export default function SettingsPopover() {
       const wrap = document.querySelector('.settings-wrap');
       if (wrap && !wrap.contains(e.target)) act.setSettingsOpen(false);
     };
-    const onKey = (e) => { if (e.key === 'Escape') act.setSettingsOpen(false); };
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      act.setSettingsOpen(false);
+    };
     document.addEventListener('pointerdown', onDocDown, true);
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     return () => {
       document.removeEventListener('pointerdown', onDocDown, true);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
     };
   }, [s.settingsOpen]);
   if (!s.settingsOpen) return null;

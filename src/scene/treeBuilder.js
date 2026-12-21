@@ -1,4 +1,4 @@
-// src/scene/treeBuilder.js —— 程序化树木装配：弯曲主干（根部外扩 + 侧枝）与树冠几何 + 风摆着色器。
+// src/scene/treeBuilder.js —— 程序化树木装配：弯曲主干（根部外扩 + 侧枝）与树冠几何。
 import { CylinderGeometry, Matrix4 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildBroadleafFoliage, buildConiferFoliage, hash01 } from './treeFoliage.js';
@@ -65,28 +65,4 @@ export function buildTreeGeometries(detail = 1) {
       foliage: buildConiferFoliage(detail).scale(S, S, S),
     },
   };
-}
-
-export function createTreeWindUniforms() {
-  return { uTime: { value: 0 }, uWindSpeed: { value: 6 } };
-}
-
-// applyWindSway：叶簇顶点随 uTime 与 uWindSpeed 横向摆动，树根不动、树冠顶部幅度最大。
-export function applyWindSway(material, wind) {
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = wind.uTime;
-    shader.uniforms.uWindSpeed = wind.uWindSpeed;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uWindSpeed;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-{
-  float swayK = smoothstep(0.025, 0.17, position.y);
-  float phase = position.x * 16.0 + position.z * 13.0;
-  float amp = (0.0025 + uWindSpeed * 0.0009) * swayK;
-  transformed.x += sin(uTime * 2.4 + phase) * amp;
-  transformed.z += cos(uTime * 1.9 + phase * 1.25) * amp * 0.75;
-}`);
-  };
-  material.needsUpdate = true;
-  return material;
 }

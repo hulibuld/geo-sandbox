@@ -1,8 +1,16 @@
-# 交互式地质灾害沙盘（V6）
+# 交互式地质灾害沙盘（V6.5）
 
 全屏 3D 地质灾害科普与教学沙盘：在真实地形上放置防灾工程、调节暴雨强度，观察滑坡垮塌、泥石流演进与村落受损的变化。支持简体中文、繁体中文、英文三语切换，可构建为单文件离线网页。
 
-V6 在 V5 基础上完成超清视觉与交互升级：正常 / 精美双档画质与实时 FPS 低帧率提示、Three.js 官方 Sky 24 小时昼夜与实时软阴影、夜窗与迎风坡云、PBR 地形着色器（9 图层含侵蚀热力、雪线 / 土厚 / 色觉纹理 / 谷雾）、默认西南峡谷 35°–45° 低斜角机位、圆润浙江丘陵与泊松盘民居去黏连、官方 Water 与常态小河 / 泥石流 3 列拱形流道带 / 巨砾、流水与风力侵蚀播放控制、24h 时间轴与泥石流监测条、顶栏 9 图层条 + 右侧 52px GIS 停靠栏 + 制图剖面双联侧栏、失败复盘首选诊断与保留工程重试、3D 示坡线 / 风沙流线 / 部位圆环 / 稀疏线框 / X-Ray / A–B 半透明剖切面、A/B 徽标直拖与 5 点防穿模。
+V6 在 V5 基础上完成超清视觉与交互升级：正常 / 精美双档画质与实时 FPS 低帧率提示、Three.js 官方 Sky 24 小时昼夜与实时软阴影、夜窗与迎风坡云、PBR 地形着色器（9 图层含侵蚀热力、雪线 / 土厚 / 色觉纹理 / 谷雾）、默认西南峡谷 35°–45° 低斜角机位、圆润浙江丘陵与泊松盘民居去黏连、官方 Water 与常态小河 / 泥石流 3 列拱形流道带 / 巨砾、流水与风力侵蚀播放控制、24h 时间轴与泥石流监测条、顶栏 9 图层条 + 右侧停靠栏 + 制图剖面双联侧栏、失败复盘首选诊断与保留工程重试、3D 示坡线 / 风沙流线 / 部位圆环 / 稀疏线框 / X-Ray / A–B 半透明剖切面、A/B 徽标直拖与 5 点防穿模。
+
+V6.1 至 V6.5 的后续改动：
+
+- **V6.1**：PMREM 泄漏与重复阴影层修复、精美档 CSM 级联阴影、程序化树与民居瓦顶、河道动态加宽与温和侵蚀、贴地风沙层、泥石流受光与滚石。
+- **V6.2**：三段弹性布局、统一内联 SVG 图标、三语补齐、制图与剖面双联侧栏、舞台机位竖条与测绘状态条、统一动效与 `prefers-reduced-motion` 兜底。
+- **V6.3**：A–B 线与测距线改屏幕空间等宽线、日月炫光晕影与夜景提亮、柔边云瓣与树拆分、主题收敛为明暗两套、右上角设置面板、停靠栏可展开、加回平面指北针 / 专题图层图例 / 无 WebGL2 时的软件 3D 降级。
+- **V6.4**：A–B 改悬浮等高线加两端引线与贴地色环、点位全部改成点加地面投影、风场箭头改成悬空箭头状、河流源头渐隐与汇流变宽并绕开民居、高画质只换树的建模精细度、云团加大、顶栏随主题变色、停靠栏改竖条按钮、色觉纹理在真实地貌层也生效、防灾实训隐藏不可调的气象沙盘与地质参数。
+- **V6.5**：修复切换模式未停止侵蚀自动播放、暴雨结束后重跑清空已建工程、撤销未还原侵蚀目标层、精美档 CSM 未补挂新建材质、暴雨前导出 HTML 报告缺逐户明细与分享链接复制失败无兜底；泥石流流道改曲线重采样与圆润泥舌加噪声泥浆着色；移除树木风摆；品牌标识与 favicon 改双峰加曲河三色块；暗色选中态与场景标签改低眩光深青蓝；设置面板 Esc 隔离、停靠栏常驻 DOM 平滑展开、时间轴补齐太阳时标签与日月图标切换；新增 V6.5 回归测试并解除 UI 清单指纹锁定。
 
 - 在线体验（TRAE 站点）：https://37pjv490731lba79btu.traesite.cn/
 - 在线体验（GitHub Pages 镜像）：https://hulibuld.github.io/geo-sandbox/
@@ -21,16 +29,16 @@ npm run build:single   # 单文件离线构建，dist/index.html 内联全部资
 
 ## 双模式与剧本
 
-- **防灾推演（默认首屏）**：进入浙江丘陵（terrace，VE 3.2×）或西南峡谷（alpine，VE 1.45×）挑战；顶部栏与右侧滑出侧栏提供只读观测仪器（8 图层、线框/透视、真等高线、A–B 剖面、太阳时刻、灾害阈值、钻孔、测距、图层参数、方案对比）。
-- **地理实验室（自由沙盘）**：一键切换，解锁 7 种地貌 + 7 个部位预设 + 3 沙丘子型 + 随机种子、4 种捏山笔刷 + 4 种防灾笔刷、侵蚀演进、土质/土厚/基底植被/VE 微调与气象风场/焚风模拟。
+- **防灾实训（默认首屏为西南峡谷）**：进入浙江丘陵（hill，seed 202610，VE 2.6×）或西南峡谷（alpine，seed 202602，VE 1.45×）挑战；顶栏与右侧停靠栏提供观测仪器（9 图层、线框/透视、真等高线、A–B 剖面、太阳时刻、灾害阈值、钻孔、测距、图层参数、方案对比）。气象沙盘与地质参数在防灾实训下隐藏，只在自由沙盘出现。
+- **自由沙盘（地理实验室）**：一键切换，解锁 7 种地貌 + 7 个部位预设 + 3 沙丘子型 + 随机种子、4 种捏山笔刷 + 4 种防灾笔刷、侵蚀演进、土质/土厚/基底植被/VE 微调与气象风场/焚风模拟。
 
 | 剧本 | 地貌与种子 | 默认雨强 | 预算 | 民居 | 目标受损率 |
 | --- | --- | --- | --- | --- | --- |
-| 浙江丘陵 · 滑坡 | terrace，seed 202601，N=257，VE 3.2× | 85 mm/d | 100 | 12 栋 | ≤ 15% |
-| 西南峡谷 · 泥石流 | alpine，seed 202602，N=129，VE 1.45× | 90 mm/d | 120 | 14 栋 | ≤ 15% |
+| 浙江丘陵 · 滑坡 | hill，seed 202610，VE 2.6× | 85 mm/d | 100 | 12 栋 | ≤ 15% |
+| 西南峡谷 · 泥石流 | alpine，seed 202602，VE 1.45× | 90 mm/d | 120 | 14 栋 | ≤ 15% |
 | 自由沙盘 | 7 地貌 + 7 部位 + 3 沙丘子型 + 随机种子 | 50 mm/d | 无限 | 10 栋 | 不设目标 |
 
-7 种地貌与默认垂直夸大：alpine 1.45、karst 1.8、volcano 1.6（默认种子 202606，无侧锥）、coast 2.0、plain 2.8、terrace 3.2、dune 2.2。高度换算固定为 `HEIGHT_SCALE = 2.5 / 2000`，只乘 `ve`。
+7 种地貌与默认垂直夸大：alpine 1.45、karst 1.8、volcano 1.6（默认种子 202606，无侧锥）、coast 2.0、plain 2.8、terrace 3.2、dune 2.2；防灾实训的浙江丘陵单独用 hill 高度函数，VE 2.6。高度换算固定为 `HEIGHT_SCALE = 2.5 / 2000`，只乘 `ve`。
 
 ## 操作
 
@@ -38,7 +46,8 @@ npm run build:single   # 单文件离线构建，dist/index.html 内联全部资
 - **键盘**：方向键平移、Shift + 方向键旋转、+/- 缩放、0 回斜视全景、Esc 逐级取消（选点 / 笔刷 / 导览 / 弹层）；2D 等高线窗聚焦后方向键移动 A 点、Alt + 方向键移动 B 点。
 - **底部笔刷**：植树护坡（1 分/格，间距 `max(3, round(N/36))`）、截水排洪沟（2 分/格，3 格宽梯形明渠）、坡脚挡土墙（4 分/格）、异地搬迁（3 分/户，三色预评估：绿=安全 / 黄=需复核 / 红=危险，落址后原址留残框并画迁徙弧线，新址接受暴雨检验）。单笔撤销最多 20 步。
 - **地理实验室**：抬升/降低/抹平/挖沟四种捏山笔刷（3 档半径、独立高程修正层）；河流功率侵蚀逐步下切并平滑演进；土质（砂/壤/黏）、土厚、基底植被、垂直夸大、风向/风速/海平面气温滑块。
-- **右侧侧栏**：2D 等高线平面图（拖动 A/B 同步 3D 与剖面）、A–B 剖面、灾害判据与阈值（FoS / 泥石流四要素 / 逐户受损红线）、钻孔岩土柱状探针、图层·气象与地质参数、方案 A/B 对比。顶栏标签互斥切换，面板从右侧滑出，关闭按钮或再次点击标签收起，右上角「重置布局」一键复位。3D 中 A/B 立杆与实色粗线可直接拖拽，带深色描边与抓取偏移补偿。
+- **右侧停靠栏**：竖条按钮居中带三角箭头，收起时尖端指向左侧、展开时指向右侧；展开后每个按键带名称与一句说明。五个工具分别是图层参数、制图与剖面、灾害阈值、钻孔探针、方案对比。面板互斥切换，从右侧滑出，关闭按钮或再次点击收起，右上角「重置布局」一键复位。
+- **A–B 线与点位**：A–B 连线是悬浮等高线（沿线取地表最高值再抬 0.06），两端带引线与贴地色环，与地形建模分开；A/B 端点、部位标注、测距端点、钻孔位置统一是「圆点 + 地面投影」，不再用图钉。
 - **5 机位**：斜视全景、正射俯视、低角侧视、村落近景、剖面正视，另有自动环绕。
 - **教学**：7 步教学导览（自动切地貌/机位/图层/开窗）、10 条易错问答（每条可一键在沙盘中演示）、公式与文献出处弹层。
 - **导出与方案**：PNG 测绘截图、SVG 等高线、HTML 图文实验报告、JSON 工程、`#s=` 分享链接（可回放）；方案 A/B 存档与对比；分屏对比灾前/灾后。
@@ -68,18 +77,27 @@ src/
     windowStore.js    右侧侧栏面板互斥显隐与本地记忆
     hooks.js          useStore / useWindows / useLocaleTick
   scene/
-    SceneManager.js   Three.js 渲染循环、相机、指针交互、视图桥接
-    SceneLayers.js    8 图层叠加纹理、地表属性、线框/透视、民居悬停
+    SceneManager.js   Three.js 渲染循环、相机、指针交互、图层调度、CSM 切换
+    SceneLayers.js    9 图层叠加纹理、地表属性、线框/透视、民居悬停
     TerrainMesh.js    动态地形网格、双三次细分 + 可配置遍数低通平滑（丘陵 80 遍抹平台阶）、地质块体底座
     terrainSmooth.js  渲染高度二项平滑与双三次采样（不改物理栅格）
-    terrainShader.js  8 图层程序化 GLSL 着色器（分层设色真实层/专题图层/3D 等高线）
-    PropsLayer.js     InstancedMesh：2.2× 红瓦白墙民居、残框、迁徙弧线、树冠、明渠、挡墙
-    GeoOverlays.js    等高线、示坡线、A–B 立杆与采样带、测距、钻孔标钉、公里格网、风矢、部位标钉
-    CameraRig.js      5 机位缓动飞行与自动环绕
-    Atmosphere.js     三主题天光/雾/雨过渡/太阳轨迹
-    BrushPreview.js   笔刷光圈与选址预评估圈
-    HazardOverlay.js  雨丝、泥石流流舌与飞溅泥点
-    houseLayout.js    民居视觉排布（簇内展开，物理仍按真实格位）
+    terrainShader.js  9 图层程序化 GLSL 着色器（分层设色真实层/专题图层/3D 等高线/色觉纹理与档位分界线）
+    PropsLayer.js     InstancedMesh：红瓦白墙民居、残框、迁徙弧线、树、明渠、挡墙；applyTreeDetail 换树几何
+    treeBuilder.js / treeFoliage.js  树几何分档（detail 1 精细 / 0 简化，轮廓一致只改分段）与树冠
+    houseBuilder.js   民居四坡挑檐瓦顶
+    ambientTrees.js   自然林分布（避开村落）
+    RiverOverlay.js   河道动态加宽、沿程变宽、源头渐隐、绕开民居
+    WaterSurface.js / waterSystem.js  官方 Water 与常态小河
+    DebrisFlowMesh.js 泥石流曲线重采样流道、圆润泥舌、噪声泥浆着色、受光涌浪、泥沫、滚石
+    WindSandLayer.js  贴地风沙粒子层
+    WindArrows.js     风场箭头（4 个 InstancedMesh，悬空箭头状，随风速变长）
+    PointMarkers.js   点位标记（色环 + 地面投影 + 圆点 + 引线）
+    CloudLayer.js     迎风坡云团
+    csmShadow.js      精美档 CSM 级联阴影封装
+    Atmosphere.js / skyPhysics.js  明暗双主题天光、雾与雨过渡、日月炫光晕影、24 小时天空物理
+    GeoOverlays.js    等高线、示坡线、A–B 悬浮等高线、测距、钻孔、公里格网
+    soft3d.js / softDraw.js  无 WebGL2 时的 Canvas 2D 画家算法降级（?soft=1 可强制）
+    CutPlane.js / terrainPick.js / CameraRig.js / BrushPreview.js / HazardOverlay.js / houseLayout.js
   audio/
     rainSound.js      本地雨声循环与音量联动
   i18n/
@@ -87,27 +105,30 @@ src/
     lecture-zh-CN.js / lecture-zh-TW.js / lecture-en.js  导览 7 步 + 易错问答 10 条
     dict.js / index.js  词典聚合、语言切换与插值取词
   ui/
-    TopHud.jsx / BottomDock.jsx  顶部栏与底部工程台
-    FloatingWindow.jsx           右侧滑出侧栏容器（互斥显隐/标题/关闭）
-    ContourMapWindow.jsx         2D 等高线平面图 + A/B 拖拽
+    TopHud.jsx / BottomDock.jsx  顶栏与底部工程台
+    RightToolRail.jsx           停靠栏（竖条按钮 + 5 个工具）
+    SettingsPopover.jsx         设置面板（精细度 / 语言 / 主题 / 显示 / 公式与文献 / 易错问答）
+    Compass.jsx / LayerLegend.jsx / StageStack.jsx / StatusStrip.jsx / ViewRail.jsx
+    FloatingWindow.jsx           右侧滑出面板容器（互斥显隐/标题/关闭）
+    ContourMapWindow.jsx / MapProfilePanel.jsx  2D 等高线平面图 + A/B 拖拽、制图与剖面双联
     ProfileWindow.jsx            A–B 剖面图
     ThresholdWindow.jsx          灾害判据与阈值
     BoreholeWindow.jsx           钻孔岩土柱状探针
-    InspectorWindow.jsx          8 图层 + 气象与地质参数
-    PlanCompareWindow.jsx        方案 A/B 对比
-    CompareSliderOverlay.jsx     分屏对比
-    LectureBar.jsx               教学导览条
-    MisconceptionModal.jsx       易错问答
-    CitationsModal.jsx           公式与出处
+    InspectorWindow.jsx          9 图层 + 气象与地质参数（防灾实训下隐藏后两项）
+    PlanCompareWindow.jsx / CompareSliderOverlay.jsx  方案 A/B 对比与分屏对比
+    LectureBar.jsx / MisconceptionModal.jsx / CitationsModal.jsx  导览条、易错问答、公式与出处
+    DebrisMonitorBar.jsx / TimelineBar.jsx / PerfAlertModal.jsx
     SceneLabelsOverlay.jsx       场景标签（村落 / 部位 / 悬停民居）
     ResultModal.jsx              评估报告
+    icons.jsx / canvasTheme.js / controls.jsx  内联 SVG 图标、2D 画布按主题取色、通用控件
   styles/
-    tokens.css / layout.css / windows.css / overlays.css
+    tokens.css / base.css / layout.css / motion.css / stage.css / windows.css / overlays.css
 tests/
-  guardrails.test.js  冻结指纹、链接白名单、三语对齐、导览对齐、CSS 红线、行数上限
-  physics.test.js     FoS / D8 / 颗粒流 / 泥石流黄金回归
-  intervention.test.js 工程因果、间距/明渠、真实搬迁落址
-  v5.test.js          地貌/沙丘/捏山/侵蚀/搬迁/气象/测距钻孔/快照/基线/导出/评分
+  guardrails.test.js  冻结指纹、链接白名单、三语对齐、导览对齐、CSS 红线、行数上限（8 项）
+  physics.test.js     FoS / D8 / 颗粒流 / 泥石流黄金回归（9 项）
+  intervention.test.js 工程因果、间距/明渠、真实搬迁落址（11 项）
+  v5.test.js          地貌/沙丘/捏山/侵蚀/搬迁/气象/测距钻孔/快照/基线/导出/评分（14 项）
+  v6.test.js          V6.1–V6.5 回归：画质双档、丘陵、示坡线、V6.1 引擎、V6.3 视觉、V6.4 点线树河云、V6.5 封板修复（33 项）
 ```
 
 ## 冻结物理内核
@@ -136,12 +157,13 @@ tests/
 
 ## 自动门禁
 
-`npm test` 依次运行四组 Vitest 测试：
+`npm test` 运行 5 个 Vitest 文件，共 75 项：
 
-1. `guardrails.test.js`：8 个冻结文件 SHA-256 指纹；文献白名单；`citations.js` 之外不得出现硬编码外部链接；三语词典 key 完全对齐、无空值、无 HTML、≤340 key；三语文件 ≤350 行；导览三语对齐（7 步 + 10 条）；CSS 禁止 `backdrop-filter` 且圆角仅 0 / ≤3px / `var(--radius)`；`terrainShader.js` ≤250 行；非冻结区单文件 ≤350 行。
-2. `physics.test.js`：地貌分辨率、FoS 黄金值、颗粒流方量守恒、D8 不变量、泥石流起动与流动黄金值、暂停续跑、土质切换、火山无侧锥与逐格植树减源。
-3. `intervention.test.js`：零干预受损 2 栋；施加植树 + 截水沟 + 挡土墙后受损 0 栋；四类工程因果、真实搬迁落址（安全新址零受损 / 沟道新址受损）、捏山与自由沙盘地貌切换。
-4. `v5.test.js`：14 地貌可构建、火山单主锥、3 沙丘子型、捏山 4 笔刷与撤销、侵蚀下切、搬迁三色与扣分、气象焚风、测距与钻孔、快照 100% 往返、基线缓存、SVG/HTML 导出、评级与勋章。
+1. `guardrails.test.js`（8 项）：8 个冻结文件 SHA-256 指纹；文献白名单；`citations.js` 之外不得出现硬编码外部链接；三语词典 key 完全对齐、无空值、无 HTML、≤360 key；三语文件 ≤350 行；`dict.js` ≤40 行、`index.js` ≤50 行；导览三语对齐（7 步 + 10 条）且 `lecture-*.js` ≤340 行；CSS 禁止 `backdrop-filter` 且圆角仅 0 / ≤3px / `var(--radius)`；`terrainShader.js` ≤250 行；非冻结区单文件 ≤350 行。
+2. `physics.test.js`（9 项）：地貌分辨率、FoS 黄金值、颗粒流方量守恒、D8 不变量、泥石流起动与流动黄金值、暂停续跑、土质切换、火山无侧锥与逐格植树减源。
+3. `intervention.test.js`（11 项）：零干预受损 2 栋；施加植树 + 截水沟 + 挡土墙后受损 0 栋；四类工程因果、真实搬迁落址（安全新址零受损 / 沟道新址受损）、捏山与自由沙盘地貌切换。
+4. `v5.test.js`（14 项）：地貌可构建、火山单主锥、3 沙丘子型、捏山 4 笔刷与撤销、侵蚀下切、搬迁三色与扣分、气象焚风、测距与钻孔、快照 100% 往返、基线缓存、SVG/HTML 导出、评级与勋章。
+5. `v6.test.js`（33 项）：画质双档、浙江丘陵、示坡线、V6.1 引擎（CSM / 树 / 民居 / 河道 / 风沙 / 泥石流）、V6.3 视觉（等宽线 / 主题 / 设置面板 / 停靠栏 / 指北针 / 图例 / 软件降级）、V6.4 点线树河云、V6.5 封板修复（侵蚀停止、重跑保留工程、撤销侵蚀层、暴雨前报告逐户明细、移除树风摆）。
 
 ## 如何新增地貌或剧本
 
@@ -150,7 +172,7 @@ tests/
 
 ## 三语维护
 
-界面文案只从 `src/i18n/index.js` 的 `t(key, vars)` 读取，三份语言文件必须保持 key 完全一致。新增文案必须同时补齐 `zh-CN`、`zh-TW`、`en`，否则 `guardrails` 测试失败。右上角三语切换按钮直选，并写入本地存储。
+界面文案只从 `src/i18n/index.js` 的 `t(key, vars)` 读取，三份语言文件必须保持 key 完全一致。新增文案必须同时补齐 `zh-CN`、`zh-TW`、`en`，否则 `guardrails` 测试失败。语言、主题与画质统一在右上角设置面板切换，并写入本地存储。
 
 ## 开发会话（Session ID）
 
@@ -168,4 +190,13 @@ V3 重构 / V3.5 精修：
 6b27839c450d8dfe868bf1c8
 6b264153e4fc37d859093fae
 6b263b99e4fc37d859093ca2
+```
+
+V6.2 至 V6.5（部署记录里的 `source_session_id`）：
+
+```text
+6b28b035f6822ebdc444fccb
+6b2919d4dc91b3f6c3f3f5b4
+6b2919d4dc91b3f6c3f3f5b3
+6b295da203943578c49e4fa9
 ```

@@ -7,7 +7,7 @@ import { heightToY } from './TerrainMesh.js';
 import { layoutCells } from './houseLayout.js';
 import { createAmbientTrees } from './ambientTrees.js';
 import { buildHouseGeometries } from './houseBuilder.js';
-import { buildTreeGeometries, createTreeWindUniforms, applyWindSway } from './treeBuilder.js';
+import { buildTreeGeometries } from './treeBuilder.js';
 
 const MAX_HOUSES = 28;
 const MAX_TREES = 420;
@@ -48,8 +48,6 @@ export function createPropsLayer(scene) {
   const doorMat = new MeshStandardMaterial({ color: '#4a3526', roughness: 0.86 });
   const porchMat = new MeshStandardMaterial({ color: '#7a3f2c', roughness: 0.8, side: DoubleSide });
   const windowMat = new MeshBasicMaterial({ color: '#ffb85c', transparent: true, opacity: 0 });
-  const wind = createTreeWindUniforms();
-  applyWindSway(leafMat, wind);
 
   const hg = buildHouseGeometries();
   const ghostGeo = new BoxGeometry(0.078, 0.072, 0.062);
@@ -159,12 +157,10 @@ export function createPropsLayer(scene) {
     }
   }
 
-  // update：仅在仿真版本、垂直夸大、民居状态或画质档位变化时重算实例矩阵；风摆 uniform 每帧刷新。
+  // update：仅在仿真版本、垂直夸大、民居状态或画质档位变化时重算实例矩阵。
   function update(sim, state, nowSec, terrain, sky, q) {
     const qq = q || { houseDetail: 0, treeDetail: 0 };
     applyTreeDetail(qq.treeDetail ? 1 : 0);
-    wind.uTime.value = nowSec;
-    wind.uWindSpeed.value = sim.weather ? sim.weather.windSpeed : 6;
     const dmg = sim.houses.map((h) => (h.damaged ? 1 : 0) + (h.relocated ? 2 : 0)).join('');
     const nextSig = `${sim.version}|${sim.ve}|${sim.grid.N}|${dmg}|${state.showBase}|${qq.houseDetail}|${qq.treeDetail}|${sim.baseVeg}`;
     const lights = sky ? sky.villageLights : 0;

@@ -2,7 +2,7 @@
 import {
   Group, Mesh, BufferGeometry, BufferAttribute, ShaderMaterial, DoubleSide,
   InstancedMesh, IcosahedronGeometry, MeshStandardMaterial, Object3D, Points, PointsMaterial,
-  Vector3, Color,
+  Vector3, Color, CatmullRomCurve3,
 } from 'three';
 
 const VERT = `
@@ -16,8 +16,9 @@ void main(){
   vUv = uv;
   vec3 p = position;
   float arch = sin(clamp(uv.x, 0.0, 1.0) * 3.14159);
-  float wave = sin(uv.y * 34.0 - uTime * (4.0 + uSurge * 3.0) + uv.x * 5.0);
-  p.y += wave * (0.003 + uSurge * 0.007) * arch;
+  float wave = sin(uv.y * 15.0 - uTime * (3.4 + uSurge * 2.4) + uv.x * 4.0)
+    + 0.5 * sin(uv.y * 27.0 - uTime * (5.2 + uSurge * 3.0) - uv.x * 3.0);
+  p.y += wave * (0.0025 + uSurge * 0.0055) * arch;
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vWorldPos = wp.xyz;
   vNormal = normalize(mat3(modelMatrix) * aNormal);
@@ -34,19 +35,35 @@ uniform vec3 uAmbientColor;
 varying vec2 vUv;
 varying vec3 vNormal;
 varying vec3 vWorldPos;
+float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p){
+  vec2 i = floor(p); vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+             mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p){
+  float v = 0.0; float a = 0.5;
+  for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
+  return v;
+}
 void main(){
   vec3 n = normalize(vNormal);
   vec3 v = normalize(cameraPosition - vWorldPos);
   vec3 l = normalize(uSunDir);
   float diff = max(dot(n, l), 0.0);
   vec3 h = normalize(l + v);
-  float spec = pow(max(dot(n, h), 0.0), 42.0) * 0.55;
-  float streak = sin(vUv.y * 40.0 - uTime * 7.0 + vUv.x * 4.0) * 0.5 + 0.5;
-  float arch = 1.0 - abs(vUv.x - 0.5) * 2.0;
-  vec3 base = mix(vec3(0.24, 0.19, 0.15), vec3(0.52, 0.42, 0.31), streak * 0.55 + arch * 0.3);
-  vec3 col = base * (uAmbientColor + uLightColor * diff * 0.95) + uLightColor * spec;
-  float edge = smoothstep(0.0, 0.16, vUv.x) * (1.0 - smoothstep(0.84, 1.0, vUv.x));
-  gl_FragColor = vec4(col, (0.90 + uSurge * 0.08) * edge);
+  float spec = pow(max(dot(n, h), 0.0), 58.0) * (0.35 + uSurge * 0.55);
+  vec2 flowUv = vec2(vUv.x * 3.2, vUv.y * 12.0 - uTime * (1.8 + uSurge * 1.5));
+  float warp = fbm(flowUv * 0.65 + vec2(0.0, uTime * 0.12));
+  float mud = fbm(flowUv + vec2(warp * 1.8, warp * 0.7));
+  float chips = smoothstep(0.58, 0.78, noise(flowUv * 3.4 + vec2(3.1, uTime * 0.25)));
+  vec3 base = mix(vec3(0.16, 0.12, 0.09), vec3(0.42, 0.32, 0.22), clamp(mud * 0.85 + chips * 0.35, 0.0, 1.0));
+  float shallow = smoothstep(0.78, 1.0, abs(vUv.x - 0.5) * 2.0);
+  base = mix(base, vec3(0.56, 0.48, 0.37), shallow * 0.55);
+  vec3 col = base * (uAmbientColor + uLightColor * diff * 0.95) + uLightColor * spec * (1.0 - shallow * 0.6);
+  float edge = smoothstep(0.0, 0.14, vUv.x) * (1.0 - smoothstep(0.86, 1.0, vUv.x));
+  gl_FragColor = vec4(col, (0.88 + uSurge * 0.1) * edge);
 }
 `;
 
@@ -172,32 +189,49 @@ export function createDebrisFlowMesh(scene) {
     for (const path of flow.paths) {
       if (segsUsed >= maxSegs) break;
       const front = Math.floor(path.front);
-      if (front < 1) continue;
       const cells = path.cells;
-      let prev = null;
       const lastS = Math.min(front, cells.length - 1);
+      if (lastS < 1) continue;
+      const pts = [];
+      const depths = [];
       for (let s = 0; s <= lastS; s++) {
-        if (segsUsed >= maxSegs) break;
         const k = cells[s];
-        const i = k % N;
-        const j = (k / N) | 0;
-        const [wx, wy] = grid.toWorld(i, j);
+        const [wx, wy] = grid.toWorld(k % N, (k / N) | 0);
         const gy = terrain ? terrain.heightAtWorld(wx, wy) : 0;
-        const depth = Math.max(0.02, Math.min(0.14, flow.h[k] - flow.h0[k]));
-        const nx = s < cells.length - 1 ? ((cells[s + 1] % N) - i) : 0;
-        const ny = s < cells.length - 1 ? (((cells[s + 1] / N) | 0) - j) : 1;
-        const len = Math.hypot(nx, ny) || 1;
-        const px = -ny / len;
-        const py = nx / len;
-        const w = 0.016 + depth * 0.22;
+        pts.push(new Vector3(wx, gy, -wy));
+        depths.push(Math.max(0.02, Math.min(0.14, flow.h[k] - flow.h0[k])));
+      }
+      const curve = new CatmullRomCurve3(pts, false, 'centripetal', 0.5);
+      const resN = Math.min(maxSegs - segsUsed, Math.max(6, Math.round((lastS + 1) * 2.5)));
+      if (resN < 2) continue;
+      let prev = null;
+      let lastPos = null;
+      let arcLen = 0;
+      for (let q = 0; q <= resN; q++) {
+        const u = q / resN;
+        const point = curve.getPointAt(u);
+        const tan = curve.getTangentAt(u);
+        const gy = terrain ? terrain.heightAtWorld(point.x, -point.z) : point.y;
+        if (lastPos) arcLen += Math.hypot(point.x - lastPos.x, point.z - lastPos.z);
+        lastPos = point;
+        const df = u * lastS;
+        const di = Math.min(lastS - 1, Math.floor(df));
+        const depth = depths[di] + (depths[Math.min(lastS, di + 1)] - depths[di]) * (df - di);
+        const nose = u > 0.85 ? Math.sqrt(Math.max(0, 1 - ((u - 0.85) / 0.15) ** 2)) : 1;
+        const organic = 1 + 0.22 * Math.sin(arcLen * 41.0) + 0.14 * Math.cos(arcLen * 73.0);
+        const w = (0.016 + depth * 0.22) * organic * nose;
+        const len = Math.hypot(tan.x, tan.z) || 1;
+        const px = -tan.z / len;
+        const pz = tan.x / len;
+        const lift = 0.008 + (u > 0.85 ? 0.008 * nose : 0);
         const cur = {
-          l: [wx - px * w, gy + 0.008, -wy + py * w, 0, s / Math.max(1, front)],
-          c: [wx, gy + 0.008 + w * 0.45, -wy, 0.5, s / Math.max(1, front)],
-          r: [wx + px * w, gy + 0.008, -wy - py * w, 1, s / Math.max(1, front)],
+          l: [point.x - px * w, gy + lift, point.z - pz * w, 0, u],
+          c: [point.x, gy + lift + w * 0.45 + (u > 0.85 ? 0.01 * nose : 0), point.z, 0.5, u],
+          r: [point.x + px * w, gy + lift, point.z + pz * w, 1, u],
         };
-        const nL = [-px * 0.72, 0.70, py * 0.72];
+        const nL = [-px * 0.72, 0.70, -pz * 0.72];
         const nC = [0, 1, 0];
-        const nR = [px * 0.72, 0.70, -py * 0.72];
+        const nR = [px * 0.72, 0.70, pz * 0.72];
         if (prev && vc + 12 <= maxVerts) {
           const push = (p, n) => {
             pos[vc * 3] = p[0]; pos[vc * 3 + 1] = p[1]; pos[vc * 3 + 2] = p[2];
@@ -213,11 +247,11 @@ export function createDebrisFlowMesh(scene) {
           segsUsed++;
         }
         prev = cur;
-        if (s === lastS || s % Math.max(1, Math.floor(front / bPerPath)) === 0) {
+        if (q === resN || q % Math.max(1, Math.floor(resN / bPerPath)) === 0) {
           if (bi < 36 && depth > 0.04) {
             bRoll[bi] += dt * 2.4;
-            axisVec.set(px, 0, -py).normalize();
-            dummy.position.set(wx + Math.sin(s * 2.1) * 0.012, gy + 0.018, -wy + Math.cos(s * 1.7) * 0.012);
+            axisVec.set(tan.x, 0, tan.z).normalize();
+            dummy.position.set(point.x + Math.sin(q * 2.1) * 0.012, gy + 0.018, point.z + Math.cos(q * 1.7) * 0.012);
             dummy.quaternion.setFromAxisAngle(axisVec, bRoll[bi]);
             const sc = 0.7 + (depth * 4) % 0.8;
             dummy.scale.set(sc, sc, sc);
@@ -225,9 +259,9 @@ export function createDebrisFlowMesh(scene) {
             boulders.setMatrixAt(bi, dummy.matrix);
             bi++;
           }
-          if (s === lastS) {
-            spawnSplash(wx, gy + 0.02, -wy, py, px);
-            spawnSplash(wx, gy + 0.02, -wy, py, px);
+          if (q === resN) {
+            spawnSplash(point.x, gy + 0.02, point.z, pz, px);
+            spawnSplash(point.x, gy + 0.02, point.z, pz, px);
           }
         }
       }

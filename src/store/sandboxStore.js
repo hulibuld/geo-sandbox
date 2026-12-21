@@ -16,6 +16,7 @@ import { applySnapshot, readHashSnapshot } from '../core/snapshot.js';
 import { getLocale } from '../i18n/index.js';
 import { syncRainSound } from '../audio/rainSound.js';
 import { initTheme, createSimLoop } from './geoActions.js';
+import { stopAllErosion } from './erosionActions.js';
 
 const listeners = new Set();
 const MAX_UNDO = 20;
@@ -60,8 +61,7 @@ export function keepAndRetry() {
   notify();
 }
 export function resetTransient() {
-  loop.stop();
-  stopErosionAnim();
+  loop.stop(); stopErosionAnim(); stopAllErosion();
   stroke = null;
   undoStack = [];
   Object.assign(state, {
@@ -249,7 +249,11 @@ export function undo() {
   const e = undoStack.pop();
   if (e.kind === 'sculpt') {
     sim.sculptDelta.set(e.delta);
-    if (e.erosion) sim.erosion.shown.set(e.erosion);
+    if (e.erosion) {
+      sim.erosion.target.set(e.erosion);
+      sim.erosion.shown.set(e.erosion);
+      sim.erosion.animating = false;
+    }
     rebuildSculptGrid(sim);
   } else restore(sim, e.snap);
   setHint(null);
@@ -267,12 +271,7 @@ export function toggleStorm() {
     notify();
     return;
   }
-  if (sim.done) {
-    resetSim(sim);
-    undoStack = [];
-    state.result = null;
-    state.newBadges = [];
-  }
+  if (sim.done) state.newBadges = [];
   state.beforeShot = null;
   startStorm(sim);
   state.result = null;

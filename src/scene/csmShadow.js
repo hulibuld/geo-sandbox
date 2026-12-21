@@ -9,9 +9,7 @@ const LIT_KEYS = [
   'isMeshPhongMaterial', 'isMeshToonMaterial',
 ];
 
-function isLit(mat) {
-  return !!mat && LIT_KEYS.some((k) => mat[k]);
-}
+function isLit(mat) { return !!mat && LIT_KEYS.some((k) => mat[k]); }
 
 export function createCsmShadow(scene, camera) {
   let csm = null;
@@ -29,6 +27,10 @@ export function createCsmShadow(scene, camera) {
     csm.fade = true;
     csm.updateFrustums();
     for (const l of csm.lights) l.shadow.normalBias = 0.02;
+    attachNewMaterials();
+  }
+
+  function attachNewMaterials() {
     scene.traverse((o) => {
       if (!o.isMesh) return;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
@@ -79,7 +81,9 @@ export function createCsmShadow(scene, camera) {
   }
 
   function refresh() {
-    if (csm) csm.updateFrustums();
+    if (!csm) return;
+    attachNewMaterials();
+    csm.updateFrustums();
   }
 
   return { enable, update, disable, refresh, isOn: () => !!csm };

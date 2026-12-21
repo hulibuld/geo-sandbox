@@ -81,8 +81,13 @@ export function exportHtml() {
   const st = getState();
   if (!sim) return;
   const res = st.result || {
-    houses: [], works: { forest: 0, ditch: 0, wall: 0 }, budgetLeft: sim.budget,
-    total: sim.houses.length, damaged: 0, relocated: 0, slideVolumeM3: 0,
+    houses: sim.houses.map((h, idx) => ({
+      n: idx + 1, relocated: !!h.relocated, damaged: !!h.damaged,
+      damageCause: h.damageCause || 'none', deposit: h.deposit || 0,
+    })),
+    works: { forest: 0, ditch: 0, wall: 0 }, budgetLeft: sim.budget,
+    total: sim.houses.length, damaged: sim.houses.filter((h) => h.damaged).length,
+    relocated: sim.houses.filter((h) => h.relocated).length, slideVolumeM3: 0,
   };
   const g = st.result ? gradeResult(st.result, st.result.budgetLeft, st.result.budgetMax) : { grade: '-', stars: 0 };
   const png = sceneCanvas
@@ -123,17 +128,31 @@ export function importJsonFile(file) {
   };
   reader.readAsText(file);
 }
-export function copyShareLink() {
+export async function copyShareLink() {
   const sim = getSim();
   if (!sim) return;
   const code = encodeSnapshot(buildSnapshot(sim, getState()));
   const url = `${location.origin}${location.pathname}#s=${code}`;
+  let ok = false;
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(url).catch(() => {});
+      await navigator.clipboard.writeText(url);
+      ok = true;
     }
-  } catch (e) { /* 剪贴板不可用时仅提示 */ }
-  setHint('hint.copied');
+  } catch (e) { ok = false; }
+  if (!ok) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      ok = document.execCommand('copy');
+      ta.remove();
+    } catch (e) { ok = false; }
+  }
+  setHint(ok ? 'hint.copied' : 'hint.copyFail');
   notify();
 }
 export function resetLayout() {

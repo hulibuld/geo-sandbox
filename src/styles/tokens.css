@@ -100,6 +100,26 @@
   --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.34);
 }
 
+/* 暗色主题：选中态从纯白反白改为低眩光深青蓝底 + 冰青描边 + 柔白字 */
+[data-theme="dark"] .seg.is-on,
+[data-theme="dark"] .chip.is-on,
+[data-theme="dark"] .set-opt.is-on,
+[data-theme="dark"] .view-btn.is-on,
+[data-theme="dark"] .rail-btn.is-on,
+[data-theme="dark"] .brush-btn.is-on,
+[data-theme="dark"] .tool-btn.is-on,
+[data-theme="dark"] .layer-btn.is-on,
+[data-theme="dark"] .hud-btn.is-on,
+[data-theme="dark"] .hud-btn.is-major.is-on,
+[data-theme="dark"] .mode-btn.is-on {
+  background: #163847; border-color: #38bdf8; color: #eef6fb;
+}
+[data-theme="dark"] .hud-btn.is-major.is-on { border-color: #2dd4bf; }
+[data-theme="dark"] .brush-btn.is-on .ico, [data-theme="dark"] .brush-btn.is-on em { color: #7dd3fc; }
+[data-theme="dark"] .brush-btn.is-on small { color: #bae6fd; }
+[data-theme="dark"] .layer-btn.is-on i { color: inherit; opacity: 0.7; }
+[data-theme="dark"] .rail-btn.is-on .rail-text small { color: #bae6fd; }
+
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
 body {

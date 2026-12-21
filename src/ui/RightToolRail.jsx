@@ -27,7 +27,7 @@ export default function RightToolRail() {
         class={`rail-grip${open ? ' is-open' : ''}`}
         data-tip={toggleLabel}
         aria-label={toggleLabel}
-        aria-expanded={open}
+        aria-expanded={open ? 'true' : 'false'}
         onClick={() => setRailExpanded(!open)}
       >
         <Icon name={open ? 'gripRight' : 'gripLeft'} size={9} />
@@ -46,12 +46,10 @@ export default function RightToolRail() {
               onClick={() => toggleWindow(id)}
             >
               <Icon name={icon} size={19} />
-              {open && (
-                <span class="rail-text">
-                  <strong>{t(key)}</strong>
-                  <small>{t(descKey)}</small>
-                </span>
-              )}
+              <span class="rail-text" aria-hidden={open ? 'false' : 'true'}>
+                <strong>{t(key)}</strong>
+                <small>{t(descKey)}</small>
+              </span>
             </button>
           );
         })}

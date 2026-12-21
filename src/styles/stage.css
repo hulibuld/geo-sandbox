@@ -13,6 +13,12 @@
 .scene-tag.tag-part { background: rgba(217, 122, 30, 0.94); color: #fff; border-color: #a85c12; }
 .scene-tag.tag-measure { background: rgba(230, 161, 0, 0.95); color: #221a00; border-color: #a87400; font-family: var(--mono); }
 .scene-tag.tag-hover { background: rgba(24, 32, 38, 0.94); color: #f7f4ec; border-color: #182026; }
+[data-theme="dark"] .scene-tag { background: rgba(22, 56, 71, 0.94); border-color: #38bdf8; color: #eef6fb; }
+[data-theme="dark"] .scene-tag.tag-a { color: #fecaca; border-color: #f87171; }
+[data-theme="dark"] .scene-tag.tag-b, [data-theme="dark"] .scene-tag.tag-new { color: #bae6fd; border-color: #38bdf8; }
+[data-theme="dark"] .scene-tag.tag-part { background: rgba(22, 56, 71, 0.94); border-color: #2dd4bf; color: #eef6fb; }
+[data-theme="dark"] .scene-tag.tag-measure { background: rgba(22, 56, 71, 0.94); border-color: #38bdf8; color: #eef6fb; }
+[data-theme="dark"] .scene-tag.tag-hover { background: rgba(22, 56, 71, 0.94); border-color: #38bdf8; color: #eef6fb; }
 .label-layer.is-moving .scene-tag { opacity: 0; pointer-events: none; }
 .scene-tag.is-drag { pointer-events: auto; cursor: grab; }
 

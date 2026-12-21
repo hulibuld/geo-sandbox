@@ -255,7 +255,8 @@ export function createSceneManager(canvas) {
     state._timeSec = ts / 1000;
     const sunDir = atm.update(dt, state, sim, hemi, sun);
     state._skyState = atm.getSkyState();
-    const { terrain } = layers.update(sim, state, dt, ts / 1000);
+    const { rebuilt, terrain } = layers.update(sim, state, dt, ts / 1000);
+    if (rebuilt && csmOn) csm.refresh();
     viewBridge.heightAt = (x, y) => terrain.heightAtWorld(x, y);
     const ultra = q.id === 'ultra';
     if (ultra !== csmOn) {

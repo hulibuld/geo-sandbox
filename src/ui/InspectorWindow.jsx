@@ -37,6 +37,7 @@ export default function InspectorWindow() {
   if (!sim) return null;
   const lab = !!sim.scenario.free;
   const ws = weatherSummary(sim);
+  const isDay = s.sunHour >= 6 && s.sunHour < 18;
   return (
     <div class="inspector">
       <section>
@@ -94,7 +95,7 @@ export default function InspectorWindow() {
           <Slider label={t('weather.windDir', { n: '' })} value={Math.round(s.windDirDeg)} min={0} max={360} step={5} unit="°" onChange={(v) => setWeather({ windDirDeg: v })} />
           <Slider label={t('weather.windSpeed', { n: '' })} value={Math.round(s.windSpeed)} min={0} max={20} step={1} unit=" m/s" onChange={(v) => setWeather({ windSpeed: v })} />
           <Slider label={t('weather.t0', { n: '' })} value={Math.round(s.seaTemp)} min={0} max={38} step={1} unit=" ℃" onChange={(v) => setWeather({ t0: v })} />
-          <Slider label={<Icon name="sun" size={13} />} value={Math.round(s.sunHour)} min={0} max={23} step={1} unit=" h" onChange={setSunHour} />
+          <Slider label={<><Icon name={isDay ? 'sun' : 'moon'} size={13} /> {t('weather.sunHour')}</>} value={Math.round(s.sunHour)} min={0} max={23} step={1} unit=" h" onChange={setSunHour} />
           <div class="kv"><span>{t('weather.summitTemp', { v: ws.summitTemp.toFixed(1) })}</span></div>
           <div class="kv"><span>{t('weather.windward', { v: ws.meanPrecipWindward.toFixed(0) })}</span></div>
           <div class="kv"><span>{t('weather.leeward', { v: ws.meanPrecipLeeward.toFixed(0) })}</span></div>
