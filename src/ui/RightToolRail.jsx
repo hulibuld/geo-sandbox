@@ -1,4 +1,5 @@
-// src/ui/RightToolRail.jsx —— 右侧 GIS 停靠栏：收起时只有图标，展开后每个按键带名称与一句说明；顶部按键切换两种形态。
+// src/ui/RightToolRail.jsx —— 右侧 GIS 停靠栏：最左边一条竖着的细长条按钮（中部三角箭头）切换展开 / 收起；
+// 收起时只有图标，展开后每个按键带名称与一句说明。
 import { useStore, useWindows, useLocaleTick } from '../store/hooks.js';
 import { toggleWindow } from '../store/windowStore.js';
 import { setRailExpanded } from '../store/viewActions.js';
@@ -23,38 +24,38 @@ export default function RightToolRail() {
     <nav class={`right-rail${open ? ' is-open' : ''}`} aria-label={t('rail.label')}>
       <button
         type="button"
-        class={`rail-btn rail-toggle${open ? ' is-open' : ''}`}
-        data-tip={open ? undefined : toggleLabel}
+        class={`rail-grip${open ? ' is-open' : ''}`}
+        data-tip={toggleLabel}
         aria-label={toggleLabel}
         aria-expanded={open}
         onClick={() => setRailExpanded(!open)}
       >
-        <Icon name={open ? 'railCollapse' : 'railExpand'} size={17} />
-        {open && <span class="rail-text"><strong>{toggleLabel}</strong></span>}
+        <Icon name={open ? 'gripRight' : 'gripLeft'} size={9} />
       </button>
-      <span class="rail-sep" aria-hidden="true" />
-      {TOOLS.map(([id, key, descKey, icon]) => {
-        const on = !!(wins[id] && wins[id].open);
-        return (
-          <button
-            key={id}
-            type="button"
-            class={`rail-btn${on ? ' is-on' : ''}${open ? ' is-open' : ''}`}
-            data-tip={open ? undefined : t(key)}
-            aria-label={t(key)}
-            aria-pressed={on}
-            onClick={() => toggleWindow(id)}
-          >
-            <Icon name={icon} size={19} />
-            {open && (
-              <span class="rail-text">
-                <strong>{t(key)}</strong>
-                <small>{t(descKey)}</small>
-              </span>
-            )}
-          </button>
-        );
-      })}
+      <div class="rail-body">
+        {TOOLS.map(([id, key, descKey, icon]) => {
+          const on = !!(wins[id] && wins[id].open);
+          return (
+            <button
+              key={id}
+              type="button"
+              class={`rail-btn${on ? ' is-on' : ''}${open ? ' is-open' : ''}`}
+              data-tip={open ? undefined : t(key)}
+              aria-label={t(key)}
+              aria-pressed={on}
+              onClick={() => toggleWindow(id)}
+            >
+              <Icon name={icon} size={19} />
+              {open && (
+                <span class="rail-text">
+                  <strong>{t(key)}</strong>
+                  <small>{t(descKey)}</small>
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
     </nav>
   );
 }

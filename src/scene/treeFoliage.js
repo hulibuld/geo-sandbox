@@ -87,7 +87,9 @@ function shade(geo, dark, light, noiseAmp, coreR) {
   return geo;
 }
 
-export function buildConiferFoliage() {
+// 树冠几何带精细度参数：detail = 1 是精细建模，detail = 0 是简化建模。
+// 两档的树冠轮廓、层数、球簇位置完全一样，只改分段数与球体细分——画质档只影响建模精细度。
+export function buildConiferFoliage(detail = 1) {
   const list = [];
   const tiers = [
     [0.082, 0.060, 0.046, 14, 0.30, 0.3],
@@ -98,19 +100,21 @@ export function buildConiferFoliage() {
     [0.030, 0.044, 0.197, 10, 0.40, 5.8],
     [0.019, 0.040, 0.222, 8, 0.42, 0.9],
   ];
-  for (const [r, h, y, segs, droop, ph] of tiers) list.push(tier(r, h, y, segs, droop, ph));
+  for (const [r, h, y, segs, droop, ph] of tiers) {
+    list.push(tier(r, h, y, detail > 0 ? segs : Math.max(6, Math.round(segs * 0.6)), droop, ph));
+  }
   for (let n = 0; n < 10; n++) {
     const a = n * 2.39996;
     const f = n / 10;
     const rr = 0.066 * (1 - f * 0.7) * (0.8 + 0.3 * hash01(n * 5 + 3));
-    const g = blob(0.011 + 0.005 * hash01(n * 3), 1, n * 7.7, 1.0, 0.8, 1.0);
+    const g = blob(0.011 + 0.005 * hash01(n * 3), detail > 0 ? 1 : 0, n * 7.7, 1.0, 0.8, 1.0);
     g.translate(Math.cos(a) * rr, 0.06 + f * 0.15, Math.sin(a) * rr);
     list.push(g);
   }
   return shade(merge(list), 0.5, 1.12, 0.07, 0.05);
 }
 
-export function buildBroadleafFoliage() {
+export function buildBroadleafFoliage(detail = 1) {
   const list = [];
   const cy = 0.14;
   const parts = [[0, 0, 0, 0.056, 2]];
@@ -129,9 +133,9 @@ export function buildBroadleafFoliage() {
       0.028 + 0.008 * hash01(n * 19), 1,
     ]);
   }
-  parts.forEach(([x, y, z, rad, detail], n) => {
+  parts.forEach(([x, y, z, rad, sub], n) => {
     const g = blob(
-      rad, detail, n * 13.3,
+      rad, detail > 0 ? sub : Math.max(0, sub - 1), n * 13.3,
       1.0 + 0.2 * hash01(n * 3), 0.84 + 0.16 * hash01(n * 5), 1.0 + 0.2 * hash01(n * 9),
     );
     g.rotateY(n * 1.7);

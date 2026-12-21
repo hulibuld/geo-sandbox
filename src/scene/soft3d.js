@@ -2,6 +2,7 @@
 // 这里管相机（旋转 / 缩放 / 机位预设）、投影与拾取、指针与键盘交互；绘制交给 softDraw.js。
 import { heightToY } from './TerrainMesh.js';
 import { createSoftPainter } from './softDraw.js';
+import { abLineY } from './PointMarkers.js';
 import * as store from '../store/sandboxStore.js';
 import * as act from '../store/geoActions.js';
 import { cartoState, viewBridge } from './SceneManager.js';
@@ -94,9 +95,10 @@ export function createSoftScene(canvas) {
     return { i, j, k: j * N + i, point: { x: wx, y: heightAt(wx, wz), z: -wz } };
   }
 
-  function poleHit(sx, sy, pt) {
-    for (const dy of [0, 0.13, 0.26]) {
-      const [px, py] = proj(pt[0], heightAt(pt[0], pt[1]) + dy, pt[1]);
+  function poleHit(sx, sy, pt, topY) {
+    const y0 = heightAt(pt[0], pt[1]);
+    for (let k = 0; k <= 6; k++) {
+      const [px, py] = proj(pt[0], y0 + ((topY - y0) * k) / 6, pt[1]);
       if (Math.hypot(px - sx, py - sy) <= 30) return true;
     }
     return false;
@@ -111,8 +113,9 @@ export function createSoftScene(canvas) {
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
     if (!state.profilePick && !state.measureMode && !state.boreholePick) {
-      if (poleHit(sx, sy, state.profile.a)) { drag = { kind: 'ab', which: 'a' }; return; }
-      if (poleHit(sx, sy, state.profile.b)) { drag = { kind: 'ab', which: 'b' }; return; }
+      const lineY = abLineY(state.profile.a, state.profile.b, heightAt);
+      if (poleHit(sx, sy, state.profile.a, lineY)) { drag = { kind: 'ab', which: 'a' }; return; }
+      if (poleHit(sx, sy, state.profile.b, lineY)) { drag = { kind: 'ab', which: 'b' }; return; }
     }
     const cell = pick(e);
     if (state.profilePick && cell) { act.pickProfileCell(cell.i, cell.j); return; }

@@ -1,11 +1,14 @@
-// src/scene/RiverOverlay.js —— 河道水流：侵蚀/暴雨动态加宽、双层水波法线、菲涅尔反射、岸边泡沫与浑浊度联动。
+// src/scene/RiverOverlay.js —— 河道水流：沿程变宽（源头细、汇流后宽）、源头渐隐、绕开民居、
+// 侵蚀/暴雨动态加宽、双层水波法线、菲涅尔反射、岸边泡沫与浑浊度联动。
 import {
   Group, Mesh, BufferGeometry, BufferAttribute, ShaderMaterial, DoubleSide, Color, Vector3,
 } from 'three';
 import { streamPower, channelPaths } from '../core/physics/terrain.core.js';
+import { layoutCells } from './houseLayout.js';
 
 export const RIVER_WIDTH_BASE = 0.010;
 export const RIVER_WIDTH_FLOOD = 0.026;
+export const HOUSE_CLEAR = 0.075; // 河道中线离民居的最小距离（世界单位）
 
 export function riverSurge({ running = false, erodingPlay = false, erosionDepth = 0 } = {}) {
   const e = Math.max(0, Math.min(1, (Number(erosionDepth) || 0) / 10));
@@ -20,18 +23,76 @@ export function riverMud({ surge = 0, storm = 0, erosionDepth = 0 } = {}) {
   return Math.max(0, Math.min(1, (Number(storm) || 0) * 0.85 + (Number(surge) || 0) * 0.35 + e * 0.55));
 }
 
+// widthFactor：按汇水格数给沿程宽度系数——上游细、汇流后变宽（宽度 ∝ 汇水面积^0.5）。
+export function widthFactor(acc, maxAcc) {
+  const m = maxAcc > 0 ? maxAcc : 1;
+  return 0.35 + 0.65 * Math.sqrt(Math.max(1, acc) / m);
+}
+// sourceTaper：源头按点数渐入——0 处既细又透明，往下游渐粗渐显。
+export function sourceTaper(s, taperN) {
+  const k = Math.max(0, Math.min(1, s / Math.max(1, taperN)));
+  return k * k * (3 - 2 * k);
+}
+
+// avoidHouses：把落在民居净空范围内的河道点推到净空圈上，整条河从房子同一侧绕过去。
+// 推的方向取「离房子最近的点」处的法线，全路径共用这一个方向：沿程分量不变，点的先后顺序不会乱。
+export function avoidHouses(points, houses) {
+  const out = points.map((p) => [p[0], p[1]]);
+  const n = out.length;
+  const tangent = (s) => {
+    const a = out[Math.max(0, s - 1)];
+    const b = out[Math.min(n - 1, s + 1)];
+    const tx = b[0] - a[0];
+    const ty = b[1] - a[1];
+    const l = Math.hypot(tx, ty) || 1;
+    return [tx / l, ty / l];
+  };
+  for (let pass = 0; pass < 2; pass++) {
+    for (const [hx, hy] of houses) {
+      let best = -1;
+      let bd = Infinity;
+      for (let s = 0; s < n; s++) {
+        const d = Math.hypot(out[s][0] - hx, out[s][1] - hy);
+        if (d < bd) { bd = d; best = s; }
+      }
+      if (best < 0 || bd >= HOUSE_CLEAR) continue;
+      const [tx, ty] = tangent(best);
+      const side = (out[best][0] - hx) * -ty + (out[best][1] - hy) * tx;
+      const sgn = side >= 0 ? 1 : -1;
+      const nx = -ty * sgn;
+      const ny = tx * sgn;
+      for (let s = 0; s < n; s++) {
+        const dx = out[s][0] - hx;
+        const dy = out[s][1] - hy;
+        const u = dx * tx + dy * ty;
+        if (Math.abs(u) >= HOUSE_CLEAR) continue;
+        const need = Math.sqrt(HOUSE_CLEAR * HOUSE_CLEAR - u * u);
+        const v = dx * nx + dy * ny;
+        if (v >= need) continue;
+        out[s][0] += nx * (need - v);
+        out[s][1] += ny * (need - v);
+      }
+    }
+  }
+  return out;
+}
+
 const VERT = `
 attribute vec3 aPerp;
 attribute float aSide;
 attribute float aRise;
+attribute float aW;
+attribute float aFade;
 uniform float uWidthBase;
 uniform float uWidthFlood;
 uniform float uSurge;
 varying vec2 vUv;
 varying vec3 vWorld;
+varying float vFade;
 void main(){
   vUv = uv;
-  float w = mix(uWidthBase, uWidthFlood, clamp(uSurge, 0.0, 1.0));
+  vFade = aFade;
+  float w = mix(uWidthBase, uWidthFlood, clamp(uSurge, 0.0, 1.0)) * aW;
   vec3 p = position + aPerp * (aSide * w);
   p.y += aRise * w;
   vec4 wp = modelMatrix * vec4(p, 1.0);
@@ -52,6 +113,7 @@ uniform vec3 uLightColor;
 uniform vec3 uSkyColor;
 varying vec2 vUv;
 varying vec3 vWorld;
+varying float vFade;
 void main(){
   float t = uTime * (0.8 + uFlow * 1.8);
   vec2 q = vec2(vUv.x, vUv.y * 18.0);
@@ -71,7 +133,7 @@ void main(){
   float foam = (1.0 - smoothstep(0.02, 0.16, edgeDist)) * smoothstep(0.35, 0.85, foamNoise) * (0.35 + uFlow * 0.5 + uSurge * 0.35);
   col = mix(col, vec3(0.90, 0.94, 0.96), clamp(foam, 0.0, 0.85));
   float edge = smoothstep(0.0, 0.08, vUv.x) * (1.0 - smoothstep(0.92, 1.0, vUv.x));
-  gl_FragColor = vec4(col, (0.80 + uSurge * 0.12) * edge);
+  gl_FragColor = vec4(col, (0.80 + uSurge * 0.12) * edge * vFade);
 }
 `;
 
@@ -120,15 +182,22 @@ export function createRiverOverlay(scene) {
     const sp = streamPower(grid, { threshold: 70 });
     const paths = channelPaths(grid, sp, { maxPaths: 6, minBranchCells: 4, smooth: 2 });
     cachedPaths = paths;
+    let maxAcc = 1;
+    for (const path of paths) for (const c of path.cells) if (sp.acc[c] > maxAcc) maxAcc = sp.acc[c];
+    const houses = layoutCells(grid, sim.houses.map((h) => h.k)).map((p) => [p.vx, p.vy]);
     for (const path of paths) {
-      const pts = path.points;
-      if (!pts || pts.length < 2) continue;
+      if (!path.points || path.points.length < 2) continue;
+      const pts = avoidHouses(path.points, houses);
+      const cells = path.cells;
       const n = pts.length;
+      const taperN = Math.max(3, Math.min(10, Math.round(n * 0.22)));
       const pos = new Float32Array(n * 2 * 3);
       const uv = new Float32Array(n * 2 * 2);
       const perp = new Float32Array(n * 2 * 3);
       const side = new Float32Array(n * 2);
       const rise = new Float32Array(n * 2);
+      const aw = new Float32Array(n * 2);
+      const fade = new Float32Array(n * 2);
       const idx = [];
       for (let s = 0; s < n; s++) {
         const p = pts[s];
@@ -140,6 +209,9 @@ export function createRiverOverlay(scene) {
         const nx = -ty / len;
         const ny = tx / len;
         const gy = terrain ? terrain.heightAtWorld(p[0], p[1]) : 0;
+        const acc = sp.acc[cells[Math.min(cells.length - 1, s)]];
+        const tp = sourceTaper(s, taperN);
+        const wf = widthFactor(acc, maxAcc) * (0.15 + 0.85 * tp);
         for (let c = 0; c < 2; c++) {
           const sgn = c === 0 ? -1 : 1;
           const o = (s * 2 + c) * 3;
@@ -154,6 +226,8 @@ export function createRiverOverlay(scene) {
             ? terrain.heightAtWorld(p[0] + nx * RIVER_WIDTH_FLOOD * sgn, p[1] + ny * RIVER_WIDTH_FLOOD * sgn)
             : gy;
           rise[s * 2 + c] = Math.max(-0.3, Math.min(0.3, (hEdge - gy) / RIVER_WIDTH_FLOOD));
+          aw[s * 2 + c] = wf;
+          fade[s * 2 + c] = tp;
           const u = (s * 2 + c) * 2;
           uv[u] = c;
           uv[u + 1] = s / Math.max(1, n - 1);
@@ -169,6 +243,8 @@ export function createRiverOverlay(scene) {
       geo.setAttribute('aPerp', new BufferAttribute(perp, 3));
       geo.setAttribute('aSide', new BufferAttribute(side, 1));
       geo.setAttribute('aRise', new BufferAttribute(rise, 1));
+      geo.setAttribute('aW', new BufferAttribute(aw, 1));
+      geo.setAttribute('aFade', new BufferAttribute(fade, 1));
       geo.setIndex(idx);
       const mesh = new Mesh(geo, material);
       mesh.frustumCulled = false;
@@ -192,7 +268,8 @@ export function createRiverOverlay(scene) {
       material.uniforms.uLightColor.value.setRGB(sky.lightRgb[0], sky.lightRgb[1], sky.lightRgb[2]);
       material.uniforms.uSkyColor.value.setRGB(sky.hemiSky[0], sky.hemiSky[1], sky.hemiSky[2]);
     }
-    const key = `${sim.grid.N}|${sim.seed}|${sim.landformId}|${sim.version}|${sim.ve}`;
+    const houses = sim.houses.map((h) => h.k).join(',');
+    const key = `${sim.grid.N}|${sim.seed}|${sim.landformId}|${sim.version}|${sim.ve}|${houses}`;
     if (key !== sig) {
       sig = key;
       rebuild(sim, terrain);

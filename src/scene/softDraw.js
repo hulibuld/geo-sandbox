@@ -2,6 +2,7 @@
 import { heightToY } from './TerrainMesh.js';
 import { legendColor, elevRamp } from '../core/layerColors.js';
 import { fillLayerValues } from '../core/layerValues.js';
+import { abLineY } from './PointMarkers.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -118,33 +119,44 @@ export function createSoftPainter(ctx, proj, heightAt) {
       ctx.lineWidth = 1;
       ctx.strokeRect(x - s, y - s * 0.8, s * 2, s * 1.6);
     }
-    // A–B 线：沿地表采样的屏幕空间等宽线 + 两端字母圆标
+    // A–B 线：悬在地表之上的等高直线 + 两端引线、贴地色环与圆点（与 WebGL 链路同一套画法）
     const ab = state.profile;
-    const pts = [];
-    for (let s = 0; s <= 48; s++) {
-      const t = s / 48;
-      const x = ab.a[0] + (ab.b[0] - ab.a[0]) * t;
-      const z = ab.a[1] + (ab.b[1] - ab.a[1]) * t;
-      pts.push(proj(x, heightAt(x, z) + 0.008, z));
-    }
-    strokePts(pts, '#e03a2a', 2.4);
-    [[pts[0], 'A', '#d6382b'], [pts[pts.length - 1], 'B', '#2468e8']].forEach(([p, letter, color]) => {
+    const lineY = abLineY(ab.a, ab.b, heightAt);
+    const ends = [[ab.a, '#d6382b'], [ab.b, '#2468e8']].map(([p, color]) => ({
+      color,
+      ground: proj(p[0], heightAt(p[0], p[1]) + 0.005, p[1]),
+      top: proj(p[0], lineY, p[1]),
+    }));
+    ctx.strokeStyle = '#141a20';
+    ctx.lineWidth = 1.2;
+    for (const e of ends) {
       ctx.beginPath();
-      ctx.arc(p[0], p[1], 7, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.lineWidth = 1.6;
-      ctx.strokeStyle = '#141a20';
+      ctx.moveTo(e.ground[0], e.ground[1]);
+      ctx.lineTo(e.top[0], e.top[1]);
       ctx.stroke();
+    }
+    strokePts([ends[0].top, ends[1].top], '#e03a2a', 2.4);
+    for (const e of ends) {
+      ctx.beginPath();
+      ctx.ellipse(e.ground[0], e.ground[1], 9, 5, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = e.color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(e.top[0], e.top[1], 6, 0, Math.PI * 2);
       ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 9px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(letter, p[0], p[1] + 0.5);
-    });
+      ctx.fill();
+      ctx.strokeStyle = '#141a20';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(e.top[0], e.top[1], 3.8, 0, Math.PI * 2);
+      ctx.fillStyle = e.color;
+      ctx.fill();
+    }
     if (state.measureMode && state.measureA && state.measureB) {
       const m = [state.measureA, state.measureB];
-      strokePts(m.map((p) => proj(p[0], heightAt(p[0], p[1]) + 0.03, p[1])), '#e6a100', 2.2, [6, 4]);
+      strokePts(m.map((p) => proj(p[0], heightAt(p[0], p[1]) + 0.08, p[1])), '#e6a100', 2.2, [6, 4]);
     }
   }
 

@@ -185,7 +185,6 @@ export default {
   'geo.soilZ': 'Soil depth {n} m',
   'geo.veg': 'Baseline veg {n}%',
   'geo.ve': 'Vertical exaggeration {n}×',
-  'geo.labOnly': 'Editable in Free Sandbox',
   'soil.sand': 'Sand',
   'soil.loam': 'Loam',
   'soil.clay': 'Clay',

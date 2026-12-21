@@ -20,19 +20,20 @@ function place(g, p0, p1) {
   g.applyMatrix4(m);
 }
 
-function buildTrunk({ height, baseR, topR, bend, branches, seed }) {
+function buildTrunk({ height, baseR, topR, bend, branches, seed, detail = 1 }) {
   const list = [];
-  const segs = 6;
+  const segs = detail > 0 ? 6 : 4;
+  const radial = detail > 0 ? 6 : 4;
   const segH = height / segs;
   const curve = (t) => [bend * t * t, height * t];
   for (let s = 0; s < segs; s++) {
     const r0 = baseR + (topR - baseR) * (s / segs);
     const r1 = baseR + (topR - baseR) * ((s + 1) / segs);
-    const g = new CylinderGeometry(r1, r0, segH, 6, 1, true);
+    const g = new CylinderGeometry(r1, r0, segH, radial, 1, true);
     place(g, curve(s / segs), curve((s + 1) / segs));
     list.push(g);
   }
-  const flare = new CylinderGeometry(baseR * 1.1, baseR * 2.1, height * 0.1, 6, 1, true);
+  const flare = new CylinderGeometry(baseR * 1.1, baseR * 2.1, height * 0.1, radial, 1, true);
   flare.translate(0, height * 0.05, 0);
   list.push(flare);
   for (let b = 0; b < branches; b++) {
@@ -40,7 +41,7 @@ function buildTrunk({ height, baseR, topR, bend, branches, seed }) {
     const len = height * (0.34 - 0.16 * t) * (0.85 + 0.3 * hash01(seed + b * 7));
     const tilt = 0.62 + 0.26 * hash01(seed + b * 13);
     const az = b * 2.39996 + seed * 0.7;
-    const g = new CylinderGeometry(topR * 0.45, baseR * 0.62, len, 4, 1, true);
+    const g = new CylinderGeometry(topR * 0.45, baseR * 0.62, len, detail > 0 ? 4 : 3, 1, true);
     g.translate(0, len * 0.5, 0);
     const m = new Matrix4().makeRotationY(az).multiply(new Matrix4().makeRotationX(tilt));
     const [cx, cy] = curve(t);
@@ -51,16 +52,17 @@ function buildTrunk({ height, baseR, topR, bend, branches, seed }) {
   return mergeList(list);
 }
 
-export function buildTreeGeometries() {
+// buildTreeGeometries(detail)：detail = 1 精细建模，detail = 0 简化建模；两档的树形、枝干走向完全一样，只改分段数。
+export function buildTreeGeometries(detail = 1) {
   const S = 0.72;
   return {
     broadleaf: {
-      trunk: buildTrunk({ height: 0.15, baseR: 0.012, topR: 0.006, bend: 0.016, branches: 4, seed: 2.1 }).scale(S, S, S),
-      foliage: buildBroadleafFoliage().scale(S, S, S),
+      trunk: buildTrunk({ height: 0.15, baseR: 0.012, topR: 0.006, bend: 0.016, branches: 4, seed: 2.1, detail }).scale(S, S, S),
+      foliage: buildBroadleafFoliage(detail).scale(S, S, S),
     },
     conifer: {
-      trunk: buildTrunk({ height: 0.2, baseR: 0.011, topR: 0.0045, bend: 0.01, branches: 5, seed: 5.3 }).scale(S, S, S),
-      foliage: buildConiferFoliage().scale(S, S, S),
+      trunk: buildTrunk({ height: 0.2, baseR: 0.011, topR: 0.0045, bend: 0.01, branches: 5, seed: 5.3, detail }).scale(S, S, S),
+      foliage: buildConiferFoliage(detail).scale(S, S, S),
     },
   };
 }

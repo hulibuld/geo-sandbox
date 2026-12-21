@@ -14,10 +14,13 @@ import { windErosionStep } from '../src/core/windErosion.js';
 import { createTerrainMaterial } from '../src/scene/terrainShader.js';
 import { createTerrainMesh } from '../src/scene/TerrainMesh.js';
 import { buildTreeGeometries } from '../src/scene/treeBuilder.js';
+import { createAmbientTrees } from '../src/scene/ambientTrees.js';
 import { buildHouseGeometries } from '../src/scene/houseBuilder.js';
 import {
   riverSurge, riverWidth, riverMud, RIVER_WIDTH_BASE, RIVER_WIDTH_FLOOD,
+  widthFactor, sourceTaper, avoidHouses, HOUSE_CLEAR,
 } from '../src/scene/RiverOverlay.js';
+import { abLineY } from '../src/scene/PointMarkers.js';
 import { createWindSandLayer } from '../src/scene/WindSandLayer.js';
 import { legendColor, elevRamp } from '../src/core/layerColors.js';
 import zhCN from '../src/i18n/zh-CN.js';
@@ -50,8 +53,8 @@ describe('V6 画质双档与天空物理', () => {
     expect(u.shadowMapSize).toBeGreaterThan(n.shadowMapSize);
     expect(u.rainMax).toBeGreaterThan(n.rainMax);
     expect(u.debrisSegments).toBeGreaterThan(n.debrisSegments);
-    expect(u.treeTiers).toBe(4);
-    expect(n.treeTiers).toBe(2);
+    expect(u.treeDetail).toBe(1);
+    expect(n.treeDetail).toBe(0);
     expect(getQualitySpec('bogus').id).toBe('normal');
   });
 
@@ -340,7 +343,7 @@ describe('V6.1 底层与 3D 渲染引擎返工验收', () => {
       manifest.update(readFileSync(join(ROOT, f)));
       manifest.update('\0');
     }
-    expect(manifest.digest('hex')).toBe('07a6fefb8efc2491442bc7474fcdf39c9d54b6301edd45e5152812569ebf7d9c');
+    expect(manifest.digest('hex')).toBe('a6b4bac02f8edd17c1e0a1fa30137579c7d49bb2b5b8a14dfe271325ce6f0997');
   });
 });
 
@@ -443,5 +446,109 @@ describe('V6.3 视觉与交互返工验收', () => {
     expect(app).toMatch(/webgl2Available/);
     expect(app).toMatch(/<Compass \/>/);
     expect(app).toMatch(/<LayerLegend \/>/);
+  });
+});
+
+describe('V6.4 点线、树、河、云与主题返工验收', () => {
+  it('A–B 线是悬在地表之上的等高直线，点位是点 + 地面投影而不是图钉', () => {
+    const y = abLineY([0, 0], [1, 1], (x) => x * 0.2);
+    expect(y).toBeCloseTo(0.26, 5);
+    const src = read('src/scene/GeoOverlays.js');
+    expect(src).toMatch(/abLineY/);
+    expect(src).not.toMatch(/sampleLine/);
+    expect(src).not.toMatch(/makePole|CylinderGeometry|ConeGeometry|SphereGeometry/);
+    const pm = read('src/scene/PointMarkers.js');
+    expect(pm).toMatch(/export function abLineY/);
+    expect(pm).toMatch(/ringGeometry/);
+    expect(pm).toMatch(/Sprite/);
+    const soft = read('src/scene/softDraw.js');
+    expect(soft).toMatch(/abLineY/);
+  });
+
+  it('风场箭头是箭头状、悬在地面之上、随风速变长', () => {
+    const wa = read('src/scene/WindArrows.js');
+    expect(wa).toMatch(/HEIGHT = 0\.3/);
+    expect(wa).toMatch(/InstancedMesh/);
+    expect(wa).toMatch(/HEAD_LEN/);
+    expect(wa).toMatch(/windSpeed/);
+    const geo = read('src/scene/GeoOverlays.js');
+    expect(geo).toMatch(/createWindArrows/);
+  });
+
+  it('河流源头变细渐隐、汇流后变宽、绕开民居', () => {
+    expect(widthFactor(1, 100)).toBeLessThan(widthFactor(25, 100));
+    expect(widthFactor(25, 100)).toBeLessThan(widthFactor(100, 100));
+    expect(sourceTaper(0, 8)).toBe(0);
+    expect(sourceTaper(8, 8)).toBe(1);
+    const houses = [[0.1, 0.1]];
+    const pts = [];
+    for (let s = 0; s <= 40; s++) pts.push([0.1 + (s - 20) * 0.01, 0.1]);
+    const out = avoidHouses(pts, houses);
+    for (const p of out) expect(Math.hypot(p[0] - 0.1, p[1] - 0.1)).toBeGreaterThanOrEqual(HOUSE_CLEAR - 1e-6);
+    const pushed = out.filter((p) => Math.abs(p[1] - 0.1) > 1e-9);
+    expect(pushed.length).toBeGreaterThan(0);
+    expect(pushed.every((p) => p[1] > 0.1) || pushed.every((p) => p[1] < 0.1)).toBe(true);
+    const src = read('src/scene/RiverOverlay.js');
+    expect(src).toMatch(/aFade/);
+    expect(src).toMatch(/aW/);
+  });
+
+  it('高画质只换树的建模精细度：两档的数量与位置完全一致', () => {
+    const fine = buildTreeGeometries(1);
+    const coarse = buildTreeGeometries(0);
+    for (const sp of ['broadleaf', 'conifer']) {
+      expect(fine[sp].foliage.attributes.position.count).toBeGreaterThan(coarse[sp].foliage.attributes.position.count);
+      expect(fine[sp].trunk.attributes.position.count).toBeGreaterThan(coarse[sp].trunk.attributes.position.count);
+    }
+    const sim = createSimulation(scenarioById('zhejiang_hill'));
+    const N = sim.grid.N;
+    const group = new Group();
+    const mat = new MeshBasicMaterial();
+    const a = createAmbientTrees(group, mat, mat, coarse);
+    const b = createAmbientTrees(group, mat, mat, fine);
+    a.update(sim, () => 0, null, N);
+    b.update(sim, () => 0, null, N);
+    let total = 0;
+    for (let i = 0; i < a.meshes.length; i++) {
+      const ma = a.meshes[i];
+      const mb = b.meshes[i];
+      expect(ma.count).toBe(mb.count);
+      total += ma.count;
+      for (let k = 0; k < ma.count * 16; k++) expect(ma.instanceMatrix.array[k]).toBe(mb.instanceMatrix.array[k]);
+    }
+    expect(total).toBeGreaterThan(0);
+    const props = read('src/scene/PropsLayer.js');
+    expect(props).toMatch(/applyTreeDetail/);
+    expect(props).not.toMatch(/ambientTreeCap|treeTiers/);
+    const amb = read('src/scene/ambientTrees.js');
+    expect(amb).not.toMatch(/ambientTreeCap/);
+  });
+
+  it('云团更大、顶栏随主题变色、停靠栏是竖条按钮、色觉纹理在真实地貌层也生效', () => {
+    const cloud = read('src/scene/CloudLayer.js');
+    expect(cloud).toMatch(/PUFFS = 8/);
+    expect(cloud).toMatch(/sc = 1\.0 \+ it\.c \* 1\.4/);
+    const tokens = read('src/styles/tokens.css');
+    const [light, dark] = tokens.split('[data-theme="dark"]');
+    expect(light).toMatch(/--bar: #faf7f1/);
+    expect(dark).toMatch(/--bar: #151d26/);
+    const rail = read('src/ui/RightToolRail.jsx');
+    expect(rail).toMatch(/rail-grip/);
+    expect(rail).not.toMatch(/rail-toggle/);
+    const icons = read('src/ui/icons.jsx');
+    expect(icons).toMatch(/gripLeft/);
+    expect(icons).toMatch(/gripRight/);
+    const shader = read('src/scene/terrainShader.js');
+    expect(shader).toMatch(/float cv = uLayer > 0\.5 \? ov : elevN;/);
+    expect(shader.indexOf('float cv = uLayer')).toBeGreaterThan(shader.indexOf('col = lc * (0.88 + 0.12 * n);'));
+    const stage = read('src/styles/stage.css');
+    expect(stage).toMatch(/\.sw\.pat-5/);
+  });
+
+  it('防灾实训隐藏不可调的气象沙盘与地质参数，只在自由沙盘出现', () => {
+    const insp = read('src/ui/InspectorWindow.jsx');
+    expect(insp).toMatch(/\{lab && \(/);
+    expect(insp).not.toMatch(/geo\.labOnly/);
+    for (const loc of [zhCN, zhTW, en]) expect(loc['geo.labOnly']).toBeUndefined();
   });
 });

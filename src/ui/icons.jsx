@@ -7,6 +7,7 @@ const BASE = {
   'stroke-linejoin': 'round',
 };
 const DOT = { fill: 'currentColor', stroke: 'none' };
+const SOLID = { fill: 'currentColor', stroke: 'currentColor', 'stroke-width': 1.2, 'stroke-linejoin': 'round' };
 
 const SHAPES = {
   mark: (<><path d="M12 3.2 20.8 12 12 20.8 3.2 12Z" /><circle cx="12" cy="12" r="2.4" /></>),
@@ -197,6 +198,9 @@ const SHAPES = {
       <path d="M8 9.2 11.5 12 8 14.8" />
     </>
   ),
+  // 停靠栏竖条按钮上的三角：gripLeft 尖端指向左，gripRight 尖端指向右
+  gripLeft: (<path d="M16.5 5.5 8 12l8.5 6.5Z" {...SOLID} />),
+  gripRight: (<path d="M7.5 5.5 16 12l-8.5 6.5Z" {...SOLID} />),
   qualityNormal: (<><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="2.6" {...DOT} /></>),
   qualityUltra: (
     <>

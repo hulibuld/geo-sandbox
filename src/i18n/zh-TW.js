@@ -185,7 +185,6 @@ export default {
   'geo.soilZ': '土厚 {n} m',
   'geo.veg': '基底植被 {n}%',
   'geo.ve': '垂直誇大 {n}×',
-  'geo.labOnly': '自由沙盤模式可調',
   'soil.sand': '砂土',
   'soil.loam': '壤土',
   'soil.clay': '黏土',

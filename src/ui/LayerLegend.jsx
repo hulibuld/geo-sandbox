@@ -54,7 +54,7 @@ export default function LayerLegend() {
   const showRamp = def.ramp && !cb;
   const showSteps = def.steps || (def.ramp && cb);
   return (
-    <div class="legend" role="img" aria-label={`${t('legend.title')} · ${t(def.title)}`}>
+    <div class={`legend${cb ? ' is-cb' : ''}`} role="img" aria-label={`${t('legend.title')} · ${t(def.title)}`}>
       <div class="legend-head">{t(def.title)}</div>
       {def.bands && (
         <ul class="legend-bands">

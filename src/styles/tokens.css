@@ -1,16 +1,18 @@
 /* src/styles/tokens.css —— 明/暗两套主题设计令牌（测绘图幅工作台）、全局重置与基础排版。 */
 :root,
 [data-theme="light"] {
-  /* 顶栏：深炭青视觉锚点 */
-  --bar: #1b2632;
-  --bar-2: #222f3d;
-  --bar-3: #2b3a4a;
-  --bar-line: #384a5c;
-  --bar-ink: #eef3f7;
-  --bar-muted: #9bb0c2;
-  --bar-accent: #4cc9ce;
-  --bar-on: #f4f0e8;
-  --bar-on-ink: #16202a;
+  /* 顶栏：跟主题走——明亮主题是暖纸白的浅色顶栏 */
+  --bar: #faf7f1;
+  --bar-2: #f1ede4;
+  --bar-3: #e6e0d4;
+  --bar-line: #cbc3b3;
+  --bar-ink: #1f2933;
+  --bar-muted: #5a6775;
+  --bar-accent: #0f6f76;
+  --bar-accent-soft: rgba(15, 111, 118, 0.12);
+  --bar-on: #1f2933;
+  --bar-on-ink: #faf7f1;
+  --accent-on-ink: #4cc9ce; /* 深底（选中态、提示条）上的强调色 */
 
   /* 工作面：暖纸白 */
   --bg: #e9e4da;
@@ -65,8 +67,10 @@
   --bar-ink: #eef3f8;
   --bar-muted: #a6b6c8;
   --bar-accent: #52d3da;
+  --bar-accent-soft: rgba(82, 211, 218, 0.14);
   --bar-on: #e9eef4;
   --bar-on-ink: #121a22;
+  --accent-on-ink: #52d3da;
 
   --bg: #1a222c;
   --panel: #212b36;

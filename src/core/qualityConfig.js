@@ -1,5 +1,6 @@
 // src/core/qualityConfig.js —— 正常 (1×) 与 精美 (~3×) 双档画质参数表。
 // 精美档全部算力聚焦于核心元素：风沙、泥石流、树、房子、雨、河、水、软阴影与微法线地形。
+// 树只换建模精细度（treeDetail），数量与位置两档完全一样。
 export const QUALITY_PRESETS = {
   normal: {
     id: 'normal',
@@ -16,9 +17,8 @@ export const QUALITY_PRESETS = {
     cloudCount: 64,
     debrisSegments: 52,
     bouldersPerPath: 4,
-    treeTiers: 2,
+    treeDetail: 0,
     houseDetail: 0,
-    ambientTreeCap: 160,
     windParticlesPerTick: 240,
   },
   ultra: {
@@ -36,9 +36,8 @@ export const QUALITY_PRESETS = {
     cloudCount: 200,
     debrisSegments: 120,
     bouldersPerPath: 12,
-    treeTiers: 4,
+    treeDetail: 1,
     houseDetail: 1,
-    ambientTreeCap: 540,
     windParticlesPerTick: 680,
   },
 };

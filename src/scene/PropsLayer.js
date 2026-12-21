@@ -68,7 +68,8 @@ export function createPropsLayer(scene) {
   windows.visible = false;
   group.add(walls, roofs, bases, ghosts, windows, doors, porches, ridges, chimneys);
 
-  const treeGeos = buildTreeGeometries();
+  let treeGeos = buildTreeGeometries(1);
+  let treeDetail = 1;
   const tTrunk = inst(treeGeos.conifer.trunk, trunkMat, MAX_TREES);
   const tCrown = inst(treeGeos.conifer.foliage, leafMat, MAX_TREES);
   tTrunk.castShadow = true;
@@ -77,6 +78,21 @@ export function createPropsLayer(scene) {
   tCrown.receiveShadow = true;
   group.add(tTrunk, tCrown);
   const ambient = createAmbientTrees(group, leafMat, trunkMat, treeGeos);
+
+  // applyTreeDetail：画质档切换时换一套精细度的树几何（数量与位置不动）；正常画质用简化建模，精美画质用精细建模。
+  function applyTreeDetail(detail) {
+    if (detail === treeDetail) return;
+    const next = buildTreeGeometries(detail);
+    tTrunk.geometry = next.conifer.trunk;
+    tCrown.geometry = next.conifer.foliage;
+    ambient.setGeometries(next);
+    for (const sp of ['broadleaf', 'conifer']) {
+      treeGeos[sp].trunk.dispose();
+      treeGeos[sp].foliage.dispose();
+    }
+    treeGeos = next;
+    treeDetail = detail;
+  }
 
   const dBaseGeo = new BoxGeometry(0.046, 0.01, 0.052); dBaseGeo.translate(0, 0.005, 0);
   const dWallAGeo = new BoxGeometry(0.046, 0.02, 0.008); dWallAGeo.translate(0, 0.016, 0.022);
@@ -145,11 +161,12 @@ export function createPropsLayer(scene) {
 
   // update：仅在仿真版本、垂直夸大、民居状态或画质档位变化时重算实例矩阵；风摆 uniform 每帧刷新。
   function update(sim, state, nowSec, terrain, sky, q) {
-    const qq = q || { houseDetail: 0, treeTiers: 2, ambientTreeCap: 160 };
+    const qq = q || { houseDetail: 0, treeDetail: 0 };
+    applyTreeDetail(qq.treeDetail ? 1 : 0);
     wind.uTime.value = nowSec;
     wind.uWindSpeed.value = sim.weather ? sim.weather.windSpeed : 6;
     const dmg = sim.houses.map((h) => (h.damaged ? 1 : 0) + (h.relocated ? 2 : 0)).join('');
-    const nextSig = `${sim.version}|${sim.ve}|${sim.grid.N}|${dmg}|${state.showBase}|${qq.houseDetail}|${qq.treeTiers}|${qq.ambientTreeCap}|${sim.baseVeg}`;
+    const nextSig = `${sim.version}|${sim.ve}|${sim.grid.N}|${dmg}|${state.showBase}|${qq.houseDetail}|${qq.treeDetail}|${sim.baseVeg}`;
     const lights = sky ? sky.villageLights : 0;
     const night = sky ? sky.nightFactor : 0;
     windowMat.opacity = lights;
@@ -240,7 +257,7 @@ export function createPropsLayer(scene) {
     tCrown.instanceMatrix.needsUpdate = true;
     if (tCrown.instanceColor) tCrown.instanceColor.needsUpdate = true;
 
-    ambient.update(sim, cellY, terrain, N, qq);
+    ambient.update(sim, cellY, terrain, N);
 
     let di = 0;
     for (let k = 0; k < sim.int.ditch.length && di < MAX_DITCH; k++) {

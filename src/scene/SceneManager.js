@@ -13,6 +13,7 @@ import { createAtmosphere } from './Atmosphere.js';
 import { createCameraRig } from './CameraRig.js';
 import { createTerrainPicker } from './terrainPick.js';
 import { createWaterSystem } from './waterSystem.js';
+import { abLineY } from './PointMarkers.js';
 import { heightToY } from './TerrainMesh.js';
 import { evaluateRelocationSite } from '../core/relocation.js';
 import { getQualitySpec } from '../core/qualityConfig.js';
@@ -123,13 +124,12 @@ export function createSceneManager(canvas) {
     if (csmOn) csm.refresh();
   }
 
-  function poleHit(sx, sy, pt, sim, terrain) {
-    const y0 = terrain
-      ? terrain.heightAtWorld(pt[0], pt[1])
-      : heightToY(sim.grid.sample(pt[0], pt[1]), sim.datum, sim.ve);
+  // A/B 点位从地面到悬浮线之间整段都能拖：沿线段取 7 个高度采样，命中半径 32 px。
+  function poleHit(sx, sy, pt, gy, topY) {
+    const y0 = gy(pt[0], pt[1]);
     const out = { x: 0, y: 0, visible: false };
-    for (const dy of [0, 0.13, 0.26]) {
-      viewBridge.project(pt[0], y0 + dy, -pt[1], out);
+    for (let k = 0; k <= 6; k++) {
+      viewBridge.project(pt[0], y0 + ((topY - y0) * k) / 6, -pt[1], out);
       if (out.visible && Math.hypot(out.x - sx, out.y - sy) <= 32) return true;
     }
     return false;
@@ -164,14 +164,12 @@ export function createSceneManager(canvas) {
     const sy = e.clientY - rect.top;
     const terrain = layers.getTerrain();
     if (!state.profilePick && !state.measureMode && !state.boreholePick) {
-      if (poleHit(sx, sy, state.profile.a, sim, terrain)) {
+      const gy = (x, y) => (terrain ? terrain.heightAtWorld(x, y) : heightToY(sim.grid.sample(x, y), sim.datum, sim.ve));
+      const lineY = abLineY(state.profile.a, state.profile.b, gy);
+      const hit = poleHit(sx, sy, state.profile.a, gy, lineY) ? 'a' : poleHit(sx, sy, state.profile.b, gy, lineY) ? 'b' : '';
+      if (hit) {
         e.stopPropagation();
-        startABDrag('a', e, state.profile.a);
-        return;
-      }
-      if (poleHit(sx, sy, state.profile.b, sim, terrain)) {
-        e.stopPropagation();
-        startABDrag('b', e, state.profile.b);
+        startABDrag(hit, e, state.profile[hit]);
         return;
       }
     }

@@ -1,6 +1,6 @@
 // src/scene/ambientTrees.js —— 自然背景林（程序化针叶松 + 阔叶林实例化，与玩家主动种的防灾树区分）。
+// 树的数量与位置只由地形、植被覆盖度与民居排布决定，与画质档位无关；画质档只换树的几何精细度（见 setGeometries）。
 import { InstancedMesh, Object3D, Color } from 'three';
-import { buildTreeGeometries } from './treeBuilder.js';
 import { layoutCells } from './houseLayout.js';
 
 const MAX_AMBIENT = 540;
@@ -14,12 +14,10 @@ function hash01(n) {
 }
 
 export function createAmbientTrees(group, leafMat, trunkMat, treeGeos) {
-  const geos = treeGeos || buildTreeGeometries();
-  const ownGeos = !treeGeos;
-  const bTrunks = new InstancedMesh(geos.broadleaf.trunk, trunkMat, MAX_AMBIENT);
-  const bCrowns = new InstancedMesh(geos.broadleaf.foliage, leafMat, MAX_AMBIENT);
-  const cTrunks = new InstancedMesh(geos.conifer.trunk, trunkMat, MAX_AMBIENT);
-  const cCrowns = new InstancedMesh(geos.conifer.foliage, leafMat, MAX_AMBIENT);
+  const bTrunks = new InstancedMesh(treeGeos.broadleaf.trunk, trunkMat, MAX_AMBIENT);
+  const bCrowns = new InstancedMesh(treeGeos.broadleaf.foliage, leafMat, MAX_AMBIENT);
+  const cTrunks = new InstancedMesh(treeGeos.conifer.trunk, trunkMat, MAX_AMBIENT);
+  const cCrowns = new InstancedMesh(treeGeos.conifer.foliage, leafMat, MAX_AMBIENT);
   const meshes = [bTrunks, bCrowns, cTrunks, cCrowns];
   for (const m of meshes) {
     m.castShadow = true;
@@ -31,14 +29,22 @@ export function createAmbientTrees(group, leafMat, trunkMat, treeGeos) {
   const dummy = new Object3D();
   let sig = '';
 
-  function update(sim, cellY, terrain, N, qq) {
-    const key = `${sim.baseVeg}|${sim.version}|${sim.ve}|${N}|${qq.ambientTreeCap}`;
+  // setGeometries：画质档切换时换成另一套精细度的树几何；实例矩阵（数量与位置）不动。
+  function setGeometries(geos) {
+    bTrunks.geometry = geos.broadleaf.trunk;
+    bCrowns.geometry = geos.broadleaf.foliage;
+    cTrunks.geometry = geos.conifer.trunk;
+    cCrowns.geometry = geos.conifer.foliage;
+  }
+
+  function update(sim, cellY, terrain, N) {
+    const key = `${sim.baseVeg}|${sim.version}|${sim.ve}|${N}`;
     if (key === sig) return;
     sig = key;
     let bi = 0;
     let ci = 0;
     const houses = layoutCells(sim.grid, sim.houses.map((h) => h.k));
-    const target = Math.min(MAX_AMBIENT, Math.round((sim.baseVeg || 0) * qq.ambientTreeCap * 0.28));
+    const target = Math.min(MAX_AMBIENT, Math.round((sim.baseVeg || 0) * MAX_AMBIENT * 0.28));
     for (let n = 0; n < target; n++) {
       const hx = hash01(n * 3 + 11);
       const hz = hash01(n * 3 + 29);
@@ -83,13 +89,7 @@ export function createAmbientTrees(group, leafMat, trunkMat, treeGeos) {
   function dispose() {
     group.remove(...meshes);
     for (const m of meshes) m.dispose();
-    if (ownGeos) {
-      for (const sp of ['broadleaf', 'conifer']) {
-        geos[sp].trunk.dispose();
-        geos[sp].foliage.dispose();
-      }
-    }
   }
 
-  return { update, dispose };
+  return { update, dispose, setGeometries, meshes };
 }

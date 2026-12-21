@@ -107,8 +107,8 @@
 }
 .readout b { font-weight: 700; font-size: 12px; }
 .readout i { font-style: normal; font-family: var(--font); font-size: 10px; color: var(--muted); }
-.readout.on-bar { background: rgba(76, 201, 206, 0.14); border-color: rgba(76, 201, 206, 0.42); color: #a6ecef; }
-.readout.on-bar i { color: var(--bar-muted); }
+.readout.on-bar { background: var(--readout-bg); border-color: var(--readout-line); color: var(--readout-ink); }
+.readout.on-bar i { color: var(--readout-ink); opacity: 0.8; }
 
 /* 下拉：自绘三角箭头 */
 .sel { position: relative; display: inline-flex; align-items: center; }

@@ -68,6 +68,7 @@ export default function InspectorWindow() {
           <input type="checkbox" checked={!!s.showFps} onChange={(e) => setShowFps(e.target.checked)} />
           {t('inspector.showFps')}
         </label>
+        <Slider label={t('geo.ve', { n: '' })} value={s.ve.toFixed(2)} min={0.5} max={5} step={0.05} unit="×" onChange={(v) => setVE(v)} />
       </section>
       <section>
         <h4>{t('erosion.title')}</h4>
@@ -86,28 +87,32 @@ export default function InspectorWindow() {
           <button type="button" class="seg" onClick={resetWind}>{t('erosion.reset')}</button>
         </div>
       </section>
-      <section>
-        <h4>{t('inspector.weather')}</h4>
-        <Slider label={t('weather.windDir', { n: '' })} value={Math.round(s.windDirDeg)} min={0} max={360} step={5} unit="°" onChange={(v) => lab && setWeather({ windDirDeg: v })} />
-        <Slider label={t('weather.windSpeed', { n: '' })} value={Math.round(s.windSpeed)} min={0} max={20} step={1} unit=" m/s" onChange={(v) => lab && setWeather({ windSpeed: v })} />
-        <Slider label={t('weather.t0', { n: '' })} value={Math.round(s.seaTemp)} min={0} max={38} step={1} unit=" ℃" onChange={(v) => lab && setWeather({ t0: v })} />
-        <Slider label={<Icon name="sun" size={13} />} value={Math.round(s.sunHour)} min={0} max={23} step={1} unit=" h" onChange={setSunHour} />
-        <div class="kv"><span>{t('weather.summitTemp', { v: ws.summitTemp.toFixed(1) })}</span></div>
-        <div class="kv"><span>{t('weather.windward', { v: ws.meanPrecipWindward.toFixed(0) })}</span></div>
-        <div class="kv"><span>{t('weather.leeward', { v: ws.meanPrecipLeeward.toFixed(0) })}</span></div>
-        <div class="kv"><span>{t('weather.foehn', { v: ws.maxDelta.toFixed(1) })}</span></div>
-      </section>
-      <section>
-        <h4>{t('inspector.geo')} {lab ? '' : `· ${t('geo.labOnly')}`}</h4>
-        <div class="seg-row">
-          {SOILS.map(([id, key]) => (
-            <button key={id} type="button" class={`seg${s.soil === id ? ' is-on' : ''}`} disabled={!lab} onClick={() => setSoil(id)}>{t(key)}</button>
-          ))}
-        </div>
-        <Slider label={t('geo.soilZ', { n: '' })} value={s.soilZ} min={0.5} max={5} step={0.1} unit=" m" onChange={(v) => lab && setSoilZ(v)} />
-        <Slider label={t('geo.veg', { n: '' })} value={Math.round(s.baseVeg * 100)} min={0} max={100} step={5} unit="%" onChange={(v) => lab && setBaseVeg(v / 100)} />
-        <Slider label={t('geo.ve', { n: '' })} value={s.ve.toFixed(2)} min={0.5} max={5} step={0.05} unit="×" onChange={(v) => setVE(v)} />
-      </section>
+      {/* 气象沙盘与地质参数只在自由沙盘里可调：防灾实训下整段隐去 */}
+      {lab && (
+        <section>
+          <h4>{t('inspector.weather')}</h4>
+          <Slider label={t('weather.windDir', { n: '' })} value={Math.round(s.windDirDeg)} min={0} max={360} step={5} unit="°" onChange={(v) => setWeather({ windDirDeg: v })} />
+          <Slider label={t('weather.windSpeed', { n: '' })} value={Math.round(s.windSpeed)} min={0} max={20} step={1} unit=" m/s" onChange={(v) => setWeather({ windSpeed: v })} />
+          <Slider label={t('weather.t0', { n: '' })} value={Math.round(s.seaTemp)} min={0} max={38} step={1} unit=" ℃" onChange={(v) => setWeather({ t0: v })} />
+          <Slider label={<Icon name="sun" size={13} />} value={Math.round(s.sunHour)} min={0} max={23} step={1} unit=" h" onChange={setSunHour} />
+          <div class="kv"><span>{t('weather.summitTemp', { v: ws.summitTemp.toFixed(1) })}</span></div>
+          <div class="kv"><span>{t('weather.windward', { v: ws.meanPrecipWindward.toFixed(0) })}</span></div>
+          <div class="kv"><span>{t('weather.leeward', { v: ws.meanPrecipLeeward.toFixed(0) })}</span></div>
+          <div class="kv"><span>{t('weather.foehn', { v: ws.maxDelta.toFixed(1) })}</span></div>
+        </section>
+      )}
+      {lab && (
+        <section>
+          <h4>{t('inspector.geo')}</h4>
+          <div class="seg-row">
+            {SOILS.map(([id, key]) => (
+              <button key={id} type="button" class={`seg${s.soil === id ? ' is-on' : ''}`} onClick={() => setSoil(id)}>{t(key)}</button>
+            ))}
+          </div>
+          <Slider label={t('geo.soilZ', { n: '' })} value={s.soilZ} min={0.5} max={5} step={0.1} unit=" m" onChange={(v) => setSoilZ(v)} />
+          <Slider label={t('geo.veg', { n: '' })} value={Math.round(s.baseVeg * 100)} min={0} max={100} step={5} unit="%" onChange={(v) => setBaseVeg(v / 100)} />
+        </section>
+      )}
     </div>
   );
 }

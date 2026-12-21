@@ -126,8 +126,9 @@ if (vIsSkirt > 0.5) {
   col *= 0.92 + n * 0.14 + gravel;
   col += vec3(0.24, 0.10, 0.02) * uGolden * smoothstep(0.42, 1.0, elevN);
 }
+float ov = 0.0;
 if (uLayer > 0.5 && vIsSkirt < 0.5) {
-  float ov = texture2D(uOverlay, vGeoUv).r;
+  ov = texture2D(uOverlay, vGeoUv).r;
   vec3 lc;
   if (uLayer < 1.5) {
     lc = mix(vec3(0.78, 0.15, 0.12), vec3(0.94, 0.79, 0.26), smoothstep(0.28, 0.35, ov));
@@ -156,15 +157,22 @@ if (uLayer > 0.5 && vIsSkirt < 0.5) {
     lc = mix(vec3(0.12, 0.42, 0.84), vec3(0.90, 0.90, 0.88), smoothstep(0.14, 0.49, ov));
     lc = mix(lc, vec3(0.86, 0.16, 0.12), smoothstep(0.51, 0.86, ov));
   }
-  if (uColorblind > 0.5) {
-    vec2 p = vGeoWorld.xz * 26.0;
-    float b = floor(clamp(ov, 0.0, 0.999) * 6.0);
-    float pat = b < 0.5 ? step(0.68, fract(p.x+p.y)) : b < 1.5 ? step(0.68, fract(p.x-p.y))
-      : b < 2.5 ? max(step(0.76, fract(p.x+p.y)), step(0.76, fract(p.x-p.y)))
-      : b < 3.5 ? step(0.72, fract(p.y)) : b < 4.5 ? (1.0 - step(0.24, length(fract(p)-0.5))) : 0.0;
-    lc = mix(lc, dot(lc, vec3(0.3, 0.59, 0.11)) < 0.5 ? vec3(0.96) : vec3(0.08), pat * 0.52);
-  }
   col = lc * (0.88 + 0.12 * n);
+}
+// 色觉辅助：每一档叠一种纹理（斜纹 / 反斜纹 / 网格 / 横纹 / 圆点 / 竖纹），档与档之间再压一条分界线——
+// 黑白或灰度下靠纹理与分界线就能读出档位，不依赖颜色。真实地貌层按高程分档，其余图层按图层取值分档。
+if (uColorblind > 0.5 && vIsSkirt < 0.5) {
+  float cv = uLayer > 0.5 ? ov : elevN;
+  vec2 p = vGeoWorld.xz * 16.0;
+  float b = floor(clamp(cv, 0.0, 0.999) * 6.0);
+  float pat = b < 0.5 ? step(0.62, fract(p.x+p.y)) : b < 1.5 ? step(0.62, fract(p.x-p.y))
+    : b < 2.5 ? max(step(0.72, fract(p.x+p.y)), step(0.72, fract(p.x-p.y)))
+    : b < 3.5 ? step(0.66, fract(p.y)) : b < 4.5 ? (1.0 - step(0.28, length(fract(p)-0.5))) : step(0.62, fract(p.x));
+  float ink = dot(col, vec3(0.3, 0.59, 0.11)) < 0.5 ? 1.0 : 0.0;
+  col = mix(col, mix(vec3(0.97), vec3(0.06), ink), pat * 0.58);
+  float f6 = fract(cv * 6.0);
+  float edge = 1.0 - smoothstep(0.0, 0.045, min(f6, 1.0 - f6));
+  col = mix(col, vec3(0.05), edge * 0.6);
 }
 if (uContour > 0.5 && vIsSkirt < 0.5 && uContourSpacing > 0.00002) {
   float f = vGeoWorld.y / uContourSpacing;

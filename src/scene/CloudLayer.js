@@ -8,7 +8,7 @@ import { computeFields } from '../core/physics/weather.core.js';
 import { heightToY } from './TerrainMesh.js';
 
 const MAX_CLOUDS = 200;
-const PUFFS = 6;
+const PUFFS = 8;
 const MAX_PUFFS = MAX_CLOUDS * PUFFS;
 
 const VERT = `
@@ -131,24 +131,24 @@ export function createCloudLayer(scene, camera) {
       }
     }
     cands.sort((a, b) => b.c - a.c || a.k - b.k);
-    const cap = Math.min(MAX_CLOUDS, Math.max(6, Math.round(quality.cloudCount * 0.35)), cands.length);
+    const cap = Math.min(MAX_CLOUDS, Math.max(6, Math.round(quality.cloudCount * 0.22)), cands.length);
     items = cands.slice(0, cap).map((o) => {
       const [wx, wy] = grid.toWorld(o.i, o.j);
       const gy = heightToY(grid.data[o.k], sim.datum, sim.ve);
-      return { x: wx, y: gy + 0.42 + (o.c - 0.1) * 0.25, z: -wy, c: o.c, phase: (o.k % 17) / 17 };
+      return { x: wx, y: gy + 0.5 + (o.c - 0.1) * 0.3, z: -wy, c: o.c, phase: (o.k % 17) / 17 };
     });
     let n = 0;
     for (const it of items) {
-      const sc = 0.62 + it.c * 0.9;
+      const sc = 1.0 + it.c * 1.4;
       for (let p = 0; p < PUFFS; p++) {
         const h1 = hash01(it.phase * 97 + p * 3.1);
         const h2 = hash01(it.phase * 53 + p * 7.7);
         const h3 = hash01(it.phase * 31 + p * 11.3);
         const ang = h1 * 6.2831;
-        const rad = p === 0 ? 0 : (0.03 + h2 * 0.05) * sc;
-        const w = (p === 0 ? 0.085 : 0.05 + h3 * 0.04) * sc;
+        const rad = p === 0 ? 0 : (0.045 + h2 * 0.075) * sc;
+        const w = (p === 0 ? 0.11 : 0.065 + h3 * 0.05) * sc;
         aBase.setXYZ(n, it.x, it.y, it.z);
-        aOff.setXYZ(n, Math.cos(ang) * rad, (h3 - 0.35) * 0.022 * sc, Math.sin(ang) * rad * 0.7);
+        aOff.setXYZ(n, Math.cos(ang) * rad, (h3 - 0.35) * 0.03 * sc, Math.sin(ang) * rad * 0.7);
         aSize.setXY(n, w, w * 0.56);
         aInfo.setXYZ(n, it.phase, h2, 0.72 + 0.28 * it.c);
         n++;

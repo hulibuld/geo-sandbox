@@ -2,6 +2,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { viewBridge } from '../scene/SceneManager.js';
 import { heightToY } from '../scene/TerrainMesh.js';
+import { abLineY, PART_DOT_LIFT, MEASURE_DOT_LIFT } from '../scene/PointMarkers.js';
 import { partLabels, measureTwoPoints } from '../core/geoAnalysis.js';
 import { t } from '../i18n/index.js';
 import * as store from '../store/sandboxStore.js';
@@ -70,8 +71,9 @@ export default function SceneLabelsOverlay() {
       const gy = (x, y) => (viewBridge.heightAt ? viewBridge.heightAt(x, y) : heightToY(grid.sample(x, y), sim.datum, sim.ve));
       const aH = grid.sample(s.profile.a[0], s.profile.a[1]);
       const bH = grid.sample(s.profile.b[0], s.profile.b[1]);
-      put('ab-a', 'scene-tag tag-a', `A · ${Math.round(aH)} m`, s.profile.a[0], gy(s.profile.a[0], s.profile.a[1]) + 0.28, -s.profile.a[1], 6);
-      put('ab-b', 'scene-tag tag-b', `B · ${Math.round(bH)} m`, s.profile.b[0], gy(s.profile.b[0], s.profile.b[1]) + 0.28, -s.profile.b[1], 6);
+      const lineY = abLineY(s.profile.a, s.profile.b, gy);
+      put('ab-a', 'scene-tag tag-a', `A · ${Math.round(aH)} m`, s.profile.a[0], lineY + 0.03, -s.profile.a[1], 6);
+      put('ab-b', 'scene-tag tag-b', `B · ${Math.round(bH)} m`, s.profile.b[0], lineY + 0.03, -s.profile.b[1], 6);
       // 村落标签
       let ox = 0;
       let oy = 0;
@@ -97,18 +99,19 @@ export default function SceneLabelsOverlay() {
         const list = partLabels(sim) || [];
         for (let i = 0; i < list.length; i++) {
           const p = list[i];
-          put(`part-${i}`, 'scene-tag tag-part', p.text || p.kind, p.x, gy(p.x, p.y) + 0.11, -p.y, 4, true);
+          put(`part-${i}`, 'scene-tag tag-part', p.text || p.kind, p.x, gy(p.x, p.y) + PART_DOT_LIFT + 0.035, -p.y, 4, true);
         }
       }
       if (s.measureMode && s.measureA && s.measureB) {
         const m = measureTwoPoints(grid, s.measureA, s.measureB);
         const mx = (s.measureA[0] + s.measureB[0]) / 2;
         const my = (s.measureA[1] + s.measureB[1]) / 2;
+        const my2 = (gy(s.measureA[0], s.measureA[1]) + gy(s.measureB[0], s.measureB[1])) / 2 + MEASURE_DOT_LIFT + 0.03;
         put('measure', 'scene-tag tag-measure', t('label.dist', {
           dh: Math.round(m.horizontal), ds: Math.round(m.surface), dz: Math.round(m.dz),
-        }), mx, gy(mx, my) + 0.08, -my, 4);
+        }), mx, my2, -my, 4);
       } else if (s.measureMode && s.measureA) {
-        put('measure', 'scene-tag tag-measure', t('measure.hint'), s.measureA[0], gy(s.measureA[0], s.measureA[1]) + 0.16, -s.measureA[1], 4);
+        put('measure', 'scene-tag tag-measure', t('measure.hint'), s.measureA[0], gy(s.measureA[0], s.measureA[1]) + MEASURE_DOT_LIFT + 0.05, -s.measureA[1], 4);
       }
       if (s.hoverHouse) {
         const hh = s.hoverHouse;
