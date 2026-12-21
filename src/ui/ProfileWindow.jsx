@@ -4,11 +4,12 @@ import { useStore } from '../store/hooks.js';
 import { sampleLine } from '../core/physics/core.js';
 import { measureTwoPoints } from '../core/geoAnalysis.js';
 import { t } from '../i18n/index.js';
+import { canvasPalette } from './canvasTheme.js';
 import * as store from '../store/sandboxStore.js';
 import { beginProfilePick, setProfile, setProfileMode } from '../store/geoActions.js';
 
 const W = 640;
-const H = 300;
+const BASE_H = 300;
 const PAD_L = 46;
 const PAD_R = 14;
 const PAD_T = 16;
@@ -25,7 +26,9 @@ export default function ProfileWindow() {
     if (!cv || !sim) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const cssW = cv.clientWidth || 320;
-    const cssH = Math.round((cssW * H) / W);
+    const cssH = cv.clientHeight || Math.round((cssW * BASE_H) / W);
+    // 虚拟画布高度随容器比例变化，保证双联侧栏里任意高度都不变形
+    const H = Math.round((W * cssH) / cssW);
     if (cv.width !== Math.round(cssW * dpr) || cv.height !== Math.round(cssH * dpr)) {
       cv.width = Math.round(cssW * dpr);
       cv.height = Math.round(cssH * dpr);
@@ -35,8 +38,8 @@ export default function ProfileWindow() {
     const sy = cv.height / H;
     ctx.setTransform(sx, 0, 0, sy, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    const dark = s.theme === 'night';
-    ctx.fillStyle = dark ? '#141c26' : '#fcfbf8';
+    const pal = canvasPalette(s.theme);
+    ctx.fillStyle = pal.paper;
     ctx.fillRect(0, 0, W, H);
     const grid = sim.grid;
     const sl = sampleLine(grid, s.profile.a, s.profile.b, 128);
@@ -52,8 +55,8 @@ export default function ProfileWindow() {
     const hi = s.profileMode === 'abs' ? maxH + span * 0.08 : span * 1.08;
     const xOf = (k) => PAD_L + ((W - PAD_L - PAD_R) * k) / (sl.n - 1);
     const yOf = (h) => H - PAD_B - ((h - base - lo) / (hi - lo)) * (H - PAD_T - PAD_B);
-    ctx.strokeStyle = dark ? '#2c3948' : '#d8d2c4';
-    ctx.fillStyle = dark ? '#93a3b5' : '#5d6974';
+    ctx.strokeStyle = pal.grid;
+    ctx.fillStyle = pal.axis;
     ctx.font = '11px ui-monospace, monospace';
     ctx.lineWidth = 1;
     for (let q = 0; q <= 4; q++) {
@@ -73,7 +76,7 @@ export default function ProfileWindow() {
     for (let k = 0; k < sl.n; k++) ctx.lineTo(xOf(k), yOf(sl.h[k]));
     ctx.lineTo(xOf(sl.n - 1), H - PAD_B);
     ctx.closePath();
-    ctx.fillStyle = dark ? 'rgba(72,120,156,0.32)' : 'rgba(64,124,164,0.18)';
+    ctx.fillStyle = pal.fill;
     ctx.fill();
     ctx.beginPath();
     for (let k = 0; k < sl.n; k++) {
@@ -82,7 +85,7 @@ export default function ProfileWindow() {
       if (k === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
-    ctx.strokeStyle = '#0e5a78';
+    ctx.strokeStyle = pal.line;
     ctx.lineWidth = 2.2;
     ctx.stroke();
     // FoS 风险色带
@@ -94,7 +97,6 @@ export default function ProfileWindow() {
       ctx.fillStyle = f < 1.0 ? '#c22e24' : f < 1.3 ? '#d99a1e' : '#2e8b57';
       ctx.fillRect(xOf(k), bandY, xOf(k + 1) - xOf(k) + 0.6, 7);
     }
-    ctx.fillStyle = dark ? '#93a3b5' : '#5d6974';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.font = '700 12px sans-serif';
@@ -105,7 +107,7 @@ export default function ProfileWindow() {
     ctx.fillText('B', W - PAD_R + 2, H - PAD_B + 18);
     if (hover >= 0 && hover < sl.n) {
       const x = xOf(hover);
-      ctx.strokeStyle = dark ? '#c9d6e4' : '#182026';
+      ctx.strokeStyle = pal.cross;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(x, PAD_T);
@@ -115,9 +117,9 @@ export default function ProfileWindow() {
       ctx.font = '600 11px ui-monospace, monospace';
       const tw = ctx.measureText(label).width + 10;
       const tx = Math.max(PAD_L, Math.min(W - PAD_R - tw, x + 6));
-      ctx.fillStyle = dark ? '#e8eef4' : '#182026';
+      ctx.fillStyle = pal.tagBg;
       ctx.fillRect(tx, PAD_T, tw, 18);
-      ctx.fillStyle = dark ? '#141c26' : '#fcfbf8';
+      ctx.fillStyle = pal.tagInk;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText(label, tx + 5, PAD_T + 9);
@@ -127,14 +129,13 @@ export default function ProfileWindow() {
   if (!sim) return null;
   const sl = sampleLine(sim.grid, s.profile.a, s.profile.b, 128);
   const m = measureTwoPoints(sim.grid, s.profile.a, s.profile.b);
-  let maxRelief = 0;
   let mn = Infinity;
   let mx = -Infinity;
   for (let k = 0; k < sl.n; k++) {
     if (sl.h[k] < mn) mn = sl.h[k];
     if (sl.h[k] > mx) mx = sl.h[k];
   }
-  maxRelief = mx - mn;
+  const maxRelief = mx - mn;
   const onMove = (e) => {
     const rect = canvasRef.current.getBoundingClientRect();
     const px = ((e.clientX - rect.left) / rect.width) * W;
@@ -156,13 +157,15 @@ export default function ProfileWindow() {
         <span>{t('profile.slope', { v: m.slopeDeg.toFixed(1) })}</span>
         <span>{t('profile.ve', { v: sim.ve.toFixed(2) })}</span>
       </div>
-      <div class="seg-row">
-        <button type="button" class={`seg${s.profileMode === 'abs' ? ' is-on' : ''}`} onClick={() => setProfileMode('abs')}>{t('profile.abs')}</button>
-        <button type="button" class={`seg${s.profileMode === 'rel' ? ' is-on' : ''}`} onClick={() => setProfileMode('rel')}>{t('profile.rel')}</button>
-      </div>
-      <div class="btn-row">
-        <button type="button" class="btn btn-mini" onClick={beginProfilePick}>{t('profile.pickA')}</button>
-        <button type="button" class="btn btn-mini" onClick={() => setProfile([-0.72, 0.42], [-0.08, -0.42])}>{t('profile.reset')}</button>
+      <div class="profile-actions">
+        <div class="seg-row">
+          <button type="button" class={`seg${s.profileMode === 'abs' ? ' is-on' : ''}`} aria-pressed={s.profileMode === 'abs'} onClick={() => setProfileMode('abs')}>{t('profile.abs')}</button>
+          <button type="button" class={`seg${s.profileMode === 'rel' ? ' is-on' : ''}`} aria-pressed={s.profileMode === 'rel'} onClick={() => setProfileMode('rel')}>{t('profile.rel')}</button>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-mini" onClick={beginProfilePick}>{t('profile.pickA')}</button>
+          <button type="button" class="btn btn-mini" onClick={() => setProfile([-0.72, 0.42], [-0.08, -0.42])}>{t('profile.reset')}</button>
+        </div>
       </div>
       {s.profilePick && <p class="win-hint">{s.profilePick === 'a' ? t('profile.pickA') : t('profile.pickB')}</p>}
     </div>

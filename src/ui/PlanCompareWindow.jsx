@@ -2,6 +2,7 @@
 import { useStore } from '../store/hooks.js';
 import { t } from '../i18n/index.js';
 import { savePlan, loadPlan, clearPlan } from '../store/geoActions.js';
+import Icon from './icons.jsx';
 
 function fmtWorks(m) {
   if (!m) return '—';
@@ -68,10 +69,10 @@ export default function PlanCompareWindow() {
         </table>
       )}
       <div class="btn-row">
-        {A && <button type="button" class="btn btn-mini" onClick={() => loadPlan('A')}>{t('compare.planA')} ↺</button>}
-        {A && <button type="button" class="btn btn-mini" onClick={() => clearPlan('A')}>× {t('compare.planA')}</button>}
-        {B && <button type="button" class="btn btn-mini" onClick={() => loadPlan('B')}>{t('compare.planB')} ↺</button>}
-        {B && <button type="button" class="btn btn-mini" onClick={() => clearPlan('B')}>× {t('compare.planB')}</button>}
+        {A && <button type="button" class="btn btn-mini" onClick={() => loadPlan('A')}><Icon name="reset" size={12} />{t('compare.planA')}</button>}
+        {A && <button type="button" class="btn btn-mini" onClick={() => clearPlan('A')}><Icon name="close" size={12} />{t('compare.planA')}</button>}
+        {B && <button type="button" class="btn btn-mini" onClick={() => loadPlan('B')}><Icon name="reset" size={12} />{t('compare.planB')}</button>}
+        {B && <button type="button" class="btn btn-mini" onClick={() => clearPlan('B')}><Icon name="close" size={12} />{t('compare.planB')}</button>}
       </div>
     </div>
   );

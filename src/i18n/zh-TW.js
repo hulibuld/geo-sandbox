@@ -174,6 +174,7 @@ export default {
   'view.elev': '高程分層',
   'view.temp': '氣溫分布',
   'view.precip': '地形降水',
+  'view.erode': '侵蝕熱力',
   'inspector.display': '顯示疊加',
   'view.contours': '等高線',
   'view.hachure': '示坡線',
@@ -310,4 +311,7 @@ export default {
   'erosion.play': '播放', 'erosion.pause': '暫停', 'erosion.step': '單步', 'erosion.reset': '重置',
   'inspector.showFps': '頂欄顯示即時 FPS',
   'debris.title': '泥石流監測', 'debris.q': '流量 Q', 'debris.v': '流速 v', 'debris.depth': '最大淤埋',
+  'hud.locale': '語言', 'hud.theme': '主題',
+  'carto.scale': '比例尺', 'carto.azimuth': '方位角',
+  'dock.remaining': '剩餘 {n} 秒',
 };

@@ -1,0 +1,131 @@
+/* src/styles/base.css —— 通用仪器控件：按钮、分段、勾选、滑块、读数框、下拉、图标与滚动条。 */
+.ico { display: block; flex: none; }
+.ico-sm { width: 13px; height: 13px; }
+.ico-md { width: 16px; height: 16px; }
+
+/* 按钮：硬朗测绘风，按下 1px 下沉 */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  padding: 5px 11px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink);
+  border-radius: var(--radius); cursor: pointer; font-size: 12px; line-height: 1.3; white-space: nowrap;
+  transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease), transform 80ms var(--ease);
+}
+.btn:hover { border-color: var(--ink-2); background: var(--panel); }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn-primary:hover { background: var(--accent); border-color: var(--accent); filter: brightness(1.08); }
+.btn-primary.is-running { background: var(--green); border-color: var(--green); color: var(--green-ink); }
+.btn-primary.is-running:hover { background: var(--green); border-color: var(--green); }
+.btn-mini { padding: 3px 8px; font-size: 11px; }
+.btn-row { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+.ghost-btn {
+  border: none; background: none; color: var(--muted); cursor: pointer; font-size: 11px;
+  padding: 2px 4px; text-decoration: underline; text-underline-offset: 2px;
+}
+.ghost-btn:hover { color: var(--ink); }
+
+.icon-btn {
+  width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--line); background: var(--panel); border-radius: var(--radius);
+  cursor: pointer; color: var(--ink-2); transition: border-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+.icon-btn:hover { border-color: var(--ink-2); color: var(--ink); background: var(--panel-2); }
+
+/* 分段按钮：选中态为墨黑实底 */
+.seg-row { display: inline-flex; flex-wrap: wrap; }
+.seg {
+  padding: 4px 9px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink-2);
+  cursor: pointer; font-size: 11px; line-height: 1.3; margin-left: -1px; border-radius: 0; white-space: nowrap;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease);
+}
+.seg:first-child { margin-left: 0; border-radius: var(--radius) 0 0 var(--radius); }
+.seg:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+.seg:hover { color: var(--ink); background: var(--panel); }
+.seg.is-on { background: var(--ink); border-color: var(--ink); color: var(--panel); font-weight: 600; position: relative; z-index: 2; }
+.seg:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.chip-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.chip {
+  padding: 4px 4px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink-2);
+  border-radius: var(--radius); cursor: pointer; font-size: 11px; text-align: center; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease);
+}
+.chip:hover { border-color: var(--ink-2); color: var(--ink); }
+.chip.is-on { background: var(--ink); color: var(--panel); border-color: var(--ink); font-weight: 600; }
+
+/* 勾选：方框 + 描边对勾，不依赖系统主题 */
+.chk { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ink-2); cursor: pointer; user-select: none; }
+.chk input[type="checkbox"] {
+  appearance: none; -webkit-appearance: none; width: 14px; height: 14px; margin: 0; flex: none;
+  border: 1px solid var(--line); background: var(--panel); border-radius: 2px; cursor: pointer;
+  display: inline-grid; place-content: center;
+  transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+.chk input[type="checkbox"]::after {
+  content: ""; width: 7px; height: 3px; margin-top: -2px;
+  border-left: 2px solid var(--accent-ink); border-bottom: 2px solid var(--accent-ink);
+  transform: rotate(-45deg) scale(0); transition: transform var(--t-fast) var(--ease);
+}
+.chk input[type="checkbox"]:hover { border-color: var(--ink-2); }
+.chk input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
+.chk input[type="checkbox"]:checked::after { transform: rotate(-45deg) scale(1); }
+.chk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; }
+
+/* 滑块：刻度尺式轨道 + 方头游标，进度由 --pct 驱动 */
+.range {
+  -webkit-appearance: none; appearance: none; width: 100%; height: 16px; margin: 0;
+  background: transparent; cursor: pointer; display: block;
+}
+.range::-webkit-slider-runnable-track {
+  height: 5px; border: 1px solid var(--line); border-radius: 0;
+  background: linear-gradient(90deg, var(--accent) 0, var(--accent) var(--pct, 50%), var(--panel-2) var(--pct, 50%), var(--panel-2) 100%);
+}
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 9px; height: 16px; margin-top: -6px;
+  background: var(--ink); border: 1px solid var(--ink); border-radius: 2px;
+  transition: transform var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+.range:hover::-webkit-slider-thumb { transform: scaleY(1.14); }
+.range:active::-webkit-slider-thumb { background: var(--accent); border-color: var(--accent); }
+.range::-moz-range-track { height: 5px; border: 1px solid var(--line); background: var(--panel-2); }
+.range::-moz-range-progress { height: 5px; background: var(--accent); }
+.range::-moz-range-thumb { width: 9px; height: 16px; background: var(--ink); border: 1px solid var(--ink); border-radius: 2px; }
+.range:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* 关键读数框：浅青底 + 等宽数字 */
+.readout {
+  display: inline-flex; align-items: baseline; gap: 5px; padding: 1px 7px;
+  background: var(--readout-bg); border: 1px solid var(--readout-line); color: var(--readout-ink);
+  border-radius: var(--radius); font-family: var(--mono); font-size: 11px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.readout b { font-weight: 700; font-size: 12px; }
+.readout i { font-style: normal; font-family: var(--font); font-size: 10px; color: var(--muted); }
+.readout.on-bar { background: rgba(76, 201, 206, 0.14); border-color: rgba(76, 201, 206, 0.42); color: #a6ecef; }
+.readout.on-bar i { color: var(--bar-muted); }
+
+/* 下拉：自绘三角箭头 */
+.sel { position: relative; display: inline-flex; align-items: center; }
+.sel select {
+  appearance: none; -webkit-appearance: none; border: 1px solid var(--line); background: var(--panel-2);
+  color: var(--ink); padding: 3px 20px 3px 7px; border-radius: var(--radius); font-size: 11px; cursor: pointer;
+}
+.sel::after {
+  content: ""; position: absolute; right: 7px; top: 50%; margin-top: -2px; pointer-events: none;
+  border: 4px solid transparent; border-top-color: var(--ink-2);
+}
+
+.win-hint { font-size: 11px; color: var(--muted); line-height: 1.5; }
+
+/* 滚动条：细线轨道 */
+* { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--line-2); border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--line); background-clip: content-box; }

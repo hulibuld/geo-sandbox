@@ -4,6 +4,7 @@ import { useStore } from '../store/hooks.js';
 import { CITATIONS } from '../core/citations.js';
 import { t } from '../i18n/index.js';
 import { closeModal } from '../store/geoActions.js';
+import Icon from './icons.jsx';
 
 const GROUPS = [
   ['citations.group.debris', ['yu2025', 'yu2016', 'du2021', 'chow1959']],
@@ -32,7 +33,7 @@ export default function CitationsModal() {
       <div class="modal-card modal-narrow">
         <header class="modal-head">
           <h2>{t('citations.title')}</h2>
-          <button type="button" class="icon-btn" aria-label={t('win.close')} onClick={closeModal}>×</button>
+          <button type="button" class="icon-btn" aria-label={t('win.close')} onClick={closeModal}><Icon name="close" size={14} /></button>
         </header>
         <p class="modal-note">{t('citations.note')}</p>
         <div class="citations">

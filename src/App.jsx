@@ -1,7 +1,8 @@
-// src/App.jsx —— 应用外壳：初始化状态与 3D 场景、悬浮窗布局、键盘无障碍与全局弹层。
+// src/App.jsx —— 应用外壳：三段弹性布局（顶栏 / 舞台 + 停靠栏 + 侧栏 / 底栏）、初始化与键盘无障碍。
 import { useEffect, useRef } from 'preact/hooks';
 import { initStore, getSim, getState, setBrush, cancelRelocate } from './store/sandboxStore.js';
-import { initWindows, clampWindows, toggleWindow } from './store/windowStore.js';
+import { initWindows, clampWindows, toggleWindow, WINDOW_IDS, WINDOW_DEFS } from './store/windowStore.js';
+import { useWindows } from './store/hooks.js';
 import { createSceneManager } from './scene/SceneManager.js';
 import * as act from './store/geoActions.js';
 import TopHud from './ui/TopHud.jsx';
@@ -14,7 +15,6 @@ import BoreholeWindow from './ui/BoreholeWindow.jsx';
 import InspectorWindow from './ui/InspectorWindow.jsx';
 import PlanCompareWindow from './ui/PlanCompareWindow.jsx';
 import SceneLabelsOverlay from './ui/SceneLabelsOverlay.jsx';
-import LectureBar from './ui/LectureBar.jsx';
 import MisconceptionModal from './ui/MisconceptionModal.jsx';
 import CitationsModal from './ui/CitationsModal.jsx';
 import CompareSliderOverlay from './ui/CompareSliderOverlay.jsx';
@@ -24,6 +24,9 @@ import MapProfilePanel from './ui/MapProfilePanel.jsx';
 import TimelineBar from './ui/TimelineBar.jsx';
 import PerfAlertModal from './ui/PerfAlertModal.jsx';
 import DebrisMonitorBar from './ui/DebrisMonitorBar.jsx';
+import StageStack from './ui/StageStack.jsx';
+import StatusStrip from './ui/StatusStrip.jsx';
+import ViewRail from './ui/ViewRail.jsx';
 import { dismissResult } from './store/sandboxStore.js';
 
 function isTyping(e) {
@@ -34,6 +37,10 @@ function isTyping(e) {
 export default function App() {
   const canvasRef = useRef(null);
   const smRef = useRef(null);
+  const wins = useWindows();
+  const openId = WINDOW_IDS.find((id) => wins[id] && wins[id].open);
+  const panelW = openId ? WINDOW_DEFS[openId].w : 0;
+
   useEffect(() => {
     initStore();
     initWindows();
@@ -43,20 +50,7 @@ export default function App() {
     const sm = createSceneManager(canvas);
     smRef.current = sm;
     sm.start();
-    const hud = document.querySelector('.top-hud');
-    const dock = document.querySelector('.bottom-dock');
-    const syncBars = () => {
-      const root = document.documentElement;
-      if (hud) root.style.setProperty('--hud-h', `${hud.offsetHeight}px`);
-      if (dock) root.style.setProperty('--dock-h', `${dock.offsetHeight}px`);
-    };
-    syncBars();
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncBars) : null;
-    if (ro) {
-      if (hud) ro.observe(hud);
-      if (dock) ro.observe(dock);
-    }
-    const onResize = () => { sm.resize(); clampWindows(); syncBars(); };
+    const onResize = () => { sm.resize(); clampWindows(); };
     window.addEventListener('resize', onResize);
     const onKey = (e) => {
       if (isTyping(e)) return;
@@ -123,7 +117,6 @@ export default function App() {
     return () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKey);
-      if (ro) ro.disconnect();
       sm.dispose();
       smRef.current = null;
     };
@@ -131,24 +124,30 @@ export default function App() {
 
   return (
     <div class="app-shell">
-      <div class="stage">
-        <canvas ref={canvasRef} class="scene-canvas" aria-label="3D 地形沙盘" />
-        <SceneLabelsOverlay />
-        <CompareSliderOverlay />
-        <LectureBar />
-        <TimelineBar />
-        <DebrisMonitorBar />
-      </div>
       <TopHud />
-      <RightToolRail />
+      <div class="body" style={{ '--panel-w': `${panelW}px` }}>
+        <div class="stage">
+          <canvas ref={canvasRef} class="scene-canvas" aria-label="3D 地形沙盘" />
+          <SceneLabelsOverlay />
+          <CompareSliderOverlay />
+          <ViewRail />
+          <StageStack />
+          <div class="stage-bottom">
+            <DebrisMonitorBar />
+            <TimelineBar />
+          </div>
+          <StatusStrip />
+        </div>
+        <RightToolRail />
+        <FloatingWindow id="mapprofile"><MapProfilePanel /></FloatingWindow>
+        <FloatingWindow id="contour2d"><ContourMapWindow /></FloatingWindow>
+        <FloatingWindow id="profile"><ProfileWindow /></FloatingWindow>
+        <FloatingWindow id="threshold"><ThresholdWindow /></FloatingWindow>
+        <FloatingWindow id="borehole"><BoreholeWindow /></FloatingWindow>
+        <FloatingWindow id="inspector"><InspectorWindow /></FloatingWindow>
+        <FloatingWindow id="compare"><PlanCompareWindow /></FloatingWindow>
+      </div>
       <BottomDock />
-      <FloatingWindow id="mapprofile"><MapProfilePanel /></FloatingWindow>
-      <FloatingWindow id="contour2d"><ContourMapWindow /></FloatingWindow>
-      <FloatingWindow id="profile"><ProfileWindow /></FloatingWindow>
-      <FloatingWindow id="threshold"><ThresholdWindow /></FloatingWindow>
-      <FloatingWindow id="borehole"><BoreholeWindow /></FloatingWindow>
-      <FloatingWindow id="inspector"><InspectorWindow /></FloatingWindow>
-      <FloatingWindow id="compare"><PlanCompareWindow /></FloatingWindow>
       <MisconceptionModal />
       <CitationsModal />
       <ResultModal />

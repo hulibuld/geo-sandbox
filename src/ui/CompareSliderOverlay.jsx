@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { useStore } from '../store/hooks.js';
 import { t } from '../i18n/index.js';
 import { setCompareOpen } from '../store/geoActions.js';
+import Range from './controls.jsx';
 
 export default function CompareSliderOverlay() {
   const s = useStore();
@@ -29,12 +30,12 @@ export default function CompareSliderOverlay() {
       <div class="compare-bar">
         <label>
           {t('result.compare')}
-          <input
-            type="range"
-            min="0"
-            max="100"
+          <Range
             value={pct}
-            aria-label={t('result.compare')}
+            min={0}
+            max={100}
+            step={1}
+            label={t('result.compare')}
             onInput={(e) => setPct(Number(e.target.value))}
           />
         </label>

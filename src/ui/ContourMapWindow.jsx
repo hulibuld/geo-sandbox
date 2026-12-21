@@ -5,6 +5,7 @@ import { contourSegments, d8Flow, D8 } from '../core/physics/core.js';
 import { contourStepM } from '../core/geoAnalysis.js';
 import { layoutCells } from '../scene/houseLayout.js';
 import { t } from '../i18n/index.js';
+import { canvasPalette } from './canvasTheme.js';
 import * as store from '../store/sandboxStore.js';
 import * as act from '../store/geoActions.js';
 
@@ -73,25 +74,26 @@ export default function ContourMapWindow() {
     const ctx = cv.getContext('2d');
     const grid = sim.grid;
     const c = buildCache(grid);
+    const pal = canvasPalette(s.theme);
     const k = ((SIZE - PAD * 2) / 2) * (css * dpr / SIZE);
     const tx = (PAD + (SIZE - PAD * 2) / 2) * (css * dpr / SIZE);
     const sc = (css * dpr) / SIZE;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = s.theme === 'night' ? '#141c26' : '#fcfbf8';
+    ctx.fillStyle = pal.paper;
     ctx.fillRect(0, 0, cv.width, cv.height);
     ctx.setTransform(k, 0, 0, -k, tx, tx);
     const px = 1 / (k / sc);
     ctx.lineCap = 'round';
-    ctx.strokeStyle = s.theme === 'night' ? '#8a6b4a' : '#8c5a32';
+    ctx.strokeStyle = pal.minor;
     ctx.globalAlpha = 0.72;
     ctx.lineWidth = px * 0.8;
     ctx.stroke(c.minor);
     ctx.globalAlpha = 1;
-    ctx.strokeStyle = s.theme === 'night' ? '#c9a97e' : '#5c3b22';
+    ctx.strokeStyle = pal.major;
     ctx.lineWidth = px * 1.7;
     ctx.stroke(c.major);
     if (s.contourOpt.hachure) {
-      ctx.strokeStyle = s.theme === 'night' ? '#b8966c' : '#5c3b22';
+      ctx.strokeStyle = pal.hachure;
       ctx.lineWidth = px * 0.9;
       const eps = 0.02;
       const len = 0.024;
@@ -113,7 +115,7 @@ export default function ContourMapWindow() {
       ctx.stroke();
     }
     if (s.contourOpt.stream && c.streams.length) {
-      ctx.strokeStyle = '#2e6fa8';
+      ctx.strokeStyle = pal.stream;
       for (const sg of c.streams) {
         ctx.lineWidth = px * sg.w;
         ctx.beginPath();
@@ -225,7 +227,7 @@ export default function ContourMapWindow() {
     }
     // 注记
     ctx.setTransform(sc, 0, 0, sc, 0, 0);
-    ctx.fillStyle = s.theme === 'night' ? '#d7c4a6' : '#3b2010';
+    ctx.fillStyle = pal.label;
     ctx.font = '600 10px ui-monospace, monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
@@ -237,7 +239,7 @@ export default function ContourMapWindow() {
     if (hoverRef.current) {
       const hx = PAD + ((hoverRef.current.x + 1) / 2) * (SIZE - PAD * 2);
       const hy = PAD + (1 - (hoverRef.current.y + 1) / 2) * (SIZE - PAD * 2);
-      ctx.strokeStyle = s.theme === 'night' ? '#9fb3c8' : '#57606a';
+      ctx.strokeStyle = pal.cross;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(hx - 8, hy);
@@ -245,11 +247,11 @@ export default function ContourMapWindow() {
       ctx.moveTo(hx, hy - 8);
       ctx.lineTo(hx, hy + 8);
       ctx.stroke();
-      ctx.fillStyle = s.theme === 'night' ? '#e8eef4' : '#182026';
+      ctx.fillStyle = pal.ink;
       ctx.font = '600 10px ui-monospace, monospace';
       ctx.fillText(`${Math.round(hoverRef.current.h)} m`, hx + 10, hy - 8);
     }
-    ctx.strokeStyle = s.theme === 'night' ? '#3a4757' : '#b9b1a0';
+    ctx.strokeStyle = pal.frame;
     ctx.lineWidth = 1;
     ctx.strokeRect(PAD, PAD, SIZE - PAD * 2, SIZE - PAD * 2);
   });

@@ -1,37 +1,20 @@
-// src/ui/TopHud.jsx —— 顶栏：第一行指挥条（模式/导览/导出/画质/三语/主题），第二行左对齐 9 图层条 + 右机位条。
-import { useRef } from 'preact/hooks';
+// src/ui/TopHud.jsx —— 顶栏三行：指挥条（品牌 / 模式 / 主操作 / 次级工具）、9 专题图层条、上下文与机位条。
+import { useRef, useEffect } from 'preact/hooks';
 import { useStore, useLocaleTick } from '../store/hooks.js';
 import { SCENARIOS, FREE_LANDFORMS, PART_PRESETS, DUNE_KINDS, scenarioById } from '../core/scenarios.js';
 import { t } from '../i18n/index.js';
 import { selectScenario } from '../store/sandboxStore.js';
-import { setQuality, setShowFps, setMuted } from '../store/viewActions.js';
+import { setQuality, setMuted } from '../store/viewActions.js';
 import * as act from '../store/geoActions.js';
+import Icon from './icons.jsx';
 
 const LAYERS = [
   [0, 'layer.real'], [1, 'layer.fos'], [2, 'layer.slope'], [3, 'layer.aspect'],
   [4, 'layer.flow'], [5, 'layer.elev'], [6, 'layer.temp'], [7, 'layer.precip'], [8, 'layer.erode'],
 ];
-const CAMERAS = [
-  ['persp', 'camera.persp'], ['top', 'camera.top'], ['low', 'camera.low'],
-  ['village', 'camera.village'], ['profile', 'camera.profile'],
-];
 const THEMES = [['atlas', 'theme.atlas'], ['night', 'theme.night'], ['projector', 'theme.projector']];
 const LOCALES = [['zh-CN', '简'], ['zh-TW', '繁'], ['en', 'EN']];
-
-function Btn({ on, onClick, children, disabled, title, cls = '' }) {
-  return (
-    <button
-      type="button"
-      class={`hud-btn${on ? ' is-on' : ''}${cls ? ' ' + cls : ''}`}
-      aria-pressed={on == null ? undefined : !!on}
-      disabled={disabled}
-      title={title}
-      onClick={onClick}
-    >
-      {children}
-    </button>
-  );
-}
+const QUALITIES = [['normal', 'q.normal', 'qualityNormal'], ['ultra', 'q.ultra', 'qualityUltra']];
 
 export default function TopHud() {
   const s = useStore();
@@ -39,27 +22,71 @@ export default function TopHud() {
   const fileRef = useRef(null);
   const sc = scenarioById(s.scenarioId);
   const lab = s.mode === 'lab';
+  const live = s.eroding || s.running;
   const statusKey = s.eroding ? 'status.eroding' : s.running ? 'status.running' : s.done ? 'status.done' : 'status.ready';
+  const viewMode = s.viewMode | 0;
+
+  // 导出菜单：点击菜单以外的任意位置即收起
+  useEffect(() => {
+    if (!s.exportOpen) return undefined;
+    const onDocDown = (e) => {
+      const wrap = document.querySelector('.export-wrap');
+      if (wrap && !wrap.contains(e.target)) act.setExportOpen(false);
+    };
+    document.addEventListener('pointerdown', onDocDown, true);
+    return () => document.removeEventListener('pointerdown', onDocDown, true);
+  }, [s.exportOpen]);
+
   return (
     <header class="top-hud">
       <div class="hud-row hud-main">
         <div class="brand">
-          <span class="brand-mark" aria-hidden="true">◈</span>
-          <div>
+          <span class="brand-mark" aria-hidden="true"><Icon name="mark" size={16} /></span>
+          <div class="brand-text">
             <strong>{t('app.title')}</strong>
             <small>{t(sc.i18nKey)} · {s.gridN}×{s.gridN}</small>
           </div>
-          <span class={`status-pill${s.running ? ' is-live' : s.done ? ' is-done' : ''}`}>{t(statusKey)}</span>
+          <span class={`status-pill${live ? ' is-live' : s.done ? ' is-done' : ''}`} role="status">{t(statusKey)}</span>
         </div>
-        <div class="hud-modes" role="group" aria-label="mode">
-          <Btn on={!lab} cls="is-mode" onClick={() => selectScenario(s.scenarioId === 'free_sandbox' ? 'zhejiang_hill' : s.scenarioId)}>{t('mode.defense')}</Btn>
-          <Btn on={lab} cls="is-mode" onClick={() => selectScenario('free_sandbox')}>{t('mode.lab')}</Btn>
+
+        <div class="hud-modes">
+          <button
+            type="button"
+            class={`mode-btn${!lab ? ' is-on' : ''}`}
+            aria-pressed={!lab}
+            onClick={() => selectScenario(s.scenarioId === 'free_sandbox' ? 'zhejiang_hill' : s.scenarioId)}
+          >
+            {t('mode.defense')}
+          </button>
+          <button
+            type="button"
+            class={`mode-btn${lab ? ' is-on' : ''}`}
+            aria-pressed={lab}
+            onClick={() => selectScenario('free_sandbox')}
+          >
+            {t('mode.lab')}
+          </button>
         </div>
-        <span class="hud-sep" aria-hidden="true" />
+
         <div class="hud-group hud-primary">
-          <Btn on={s.lectureOpen} cls="is-major" onClick={act.startLecture}>{t('top.lecture')}</Btn>
+          <button
+            type="button"
+            class={`hud-btn is-major${s.lectureOpen ? ' is-on' : ''}`}
+            aria-pressed={s.lectureOpen}
+            onClick={act.startLecture}
+          >
+            <Icon name="lecture" size={14} />{t('top.lecture')}
+          </button>
           <div class="export-wrap">
-            <Btn on={s.exportOpen} cls="is-major" onClick={() => act.setExportOpen(!s.exportOpen)}>{t('top.export')} ▾</Btn>
+            <button
+              type="button"
+              class={`hud-btn is-major${s.exportOpen ? ' is-on' : ''}`}
+              aria-expanded={s.exportOpen}
+              aria-haspopup="menu"
+              onClick={() => act.setExportOpen(!s.exportOpen)}
+            >
+              <Icon name="export" size={14} />{t('top.export')}<Icon name="chevronDown" size={12} />
+            </button>
             {s.exportOpen && (
               <div class="export-menu" role="menu">
                 <button type="button" onClick={() => { act.exportPng(); act.setExportOpen(false); }}>{t('export.png')}</button>
@@ -67,7 +94,7 @@ export default function TopHud() {
                 <button type="button" onClick={() => { act.exportHtml(); act.setExportOpen(false); }}>{t('export.html')}</button>
                 <button type="button" onClick={() => { act.copyShareLink(); act.setExportOpen(false); }}>{t('export.link')}</button>
                 <button type="button" onClick={() => { act.exportJson(); act.setExportOpen(false); }}>{t('export.json')}</button>
-                <button type="button" onClick={() => fileRef.current && fileRef.current.click()}>{t('export.import')}</button>
+                <button type="button" onClick={() => { act.setExportOpen(false); if (fileRef.current) fileRef.current.click(); }}>{t('export.import')}</button>
                 <button type="button" onClick={() => { act.resetLayout(); act.setExportOpen(false); }}>{t('export.resetLayout')}</button>
               </div>
             )}
@@ -79,69 +106,147 @@ export default function TopHud() {
               onChange={(e) => { const f = e.target.files && e.target.files[0]; if (f) act.importJsonFile(f); e.target.value = ''; }}
             />
           </div>
-          <Btn cls="is-soft" onClick={() => act.openModal('misconceptions')}>{t('top.misconceptions')}</Btn>
-          <Btn cls="is-soft" onClick={() => act.openModal('citations')}>{t('top.citations')}</Btn>
         </div>
+
         <div class="hud-spacer" />
+
         <div class="hud-group hud-tools">
-          {s.showFps && <span class="fps-pill" aria-live="off">{t('fps.label', { n: s.liveFps || 0 })}</span>}
-          <Btn on={s.quality === 'normal'} cls="is-mini" onClick={() => setQuality('normal')}>{t('q.normal')}</Btn>
-          <Btn on={s.quality === 'ultra'} cls="is-mini" onClick={() => setQuality('ultra')}>{t('q.ultra')}</Btn>
-          <Btn on={s.muted} cls="is-mini" onClick={() => setMuted(!s.muted)}>{s.muted ? t('top.unmute') : t('top.mute')}</Btn>
-          {LOCALES.map(([id, label]) => (
-            <Btn key={id} on={s.locale === id} onClick={() => act.setLocaleAction(id)} cls="btn-locale is-mini">{label}</Btn>
-          ))}
-          {THEMES.map(([id, key]) => (
-            <Btn key={id} on={s.theme === id} onClick={() => act.setTheme(id)} cls="is-mini">{t(key)}</Btn>
+          {s.showFps && (
+            <span class="readout on-bar" aria-live="off"><i>FPS</i><b>{s.liveFps || 0}</b></span>
+          )}
+          <div class="bar-seg" role="group" aria-label={t('q.normal')}>
+            {QUALITIES.map(([id, key, icon]) => (
+              <button
+                key={id}
+                type="button"
+                class={`is-icon${s.quality === id ? ' is-on' : ''}`}
+                data-tip={t(key)}
+                aria-label={t(key)}
+                aria-pressed={s.quality === id}
+                onClick={() => setQuality(id)}
+              >
+                <Icon name={icon} size={14} />
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            class={`hud-btn is-icon${s.muted ? ' is-on' : ''}`}
+            data-tip={s.muted ? t('top.unmute') : t('top.mute')}
+            aria-pressed={s.muted}
+            aria-label={s.muted ? t('top.unmute') : t('top.mute')}
+            onClick={() => setMuted(!s.muted)}
+          >
+            <Icon name={s.muted ? 'mute' : 'unmute'} size={15} />
+          </button>
+          <div class="bar-seg" role="group" aria-label={t('hud.locale')}>
+            {LOCALES.map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                class={s.locale === id ? 'is-on' : ''}
+                aria-pressed={s.locale === id}
+                onClick={() => act.setLocaleAction(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div class="bar-seg" role="group" aria-label={t('hud.theme')}>
+            {THEMES.map(([id, key]) => (
+              <button
+                key={id}
+                type="button"
+                class={s.theme === id ? 'is-on' : ''}
+                aria-pressed={s.theme === id}
+                onClick={() => act.setTheme(id)}
+              >
+                {t(key)}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-row hud-layers">
+        <span class="hud-cap"><Icon name="layers" size={13} />{t('layer.label')}</span>
+        <div class="layer-strip" role="group" aria-label={t('layer.label')}>
+          {LAYERS.map(([id, key], i) => (
+            <button
+              key={id}
+              type="button"
+              class={`layer-btn${viewMode === id ? ' is-on' : ''}`}
+              aria-pressed={viewMode === id}
+              onClick={() => act.setViewMode(id)}
+            >
+              <i>{String(i + 1).padStart(2, '0')}</i><span>{t(key)}</span>
+            </button>
           ))}
         </div>
       </div>
-      <div class="hud-row hud-sub">
-        <div class="hud-group hud-layers" role="group" aria-label={t('layer.label')}>
-          {LAYERS.map(([id, key]) => (
-            <Btn key={id} on={(s.viewMode | 0) === id} cls="is-layer" onClick={() => act.setViewMode(id)}>{t(key)}</Btn>
-          ))}
-        </div>
-        <div class="hud-spacer" />
+
+      <div class="hud-row hud-context">
         {lab ? (
-          <div class="hud-group hud-lab">
+          <div class="hud-group ctx-lab">
             {FREE_LANDFORMS.map((l) => (
-              <Btn key={l.id} on={s.landformId === l.id} cls="is-soft" onClick={() => act.selectLandform(l.id)}>{t(l.key)}</Btn>
+              <button
+                key={l.id}
+                type="button"
+                class={`hud-btn${s.landformId === l.id ? ' is-on' : ''}`}
+                aria-pressed={s.landformId === l.id}
+                onClick={() => act.selectLandform(l.id)}
+              >
+                {t(l.key)}
+              </button>
             ))}
+            <span class="ctx-sep" aria-hidden="true" />
             <label class="hud-select">
               <span>{t('lab.partPreset')}</span>
-              <select value={s.partId || ''} onChange={(e) => { if (e.target.value) act.selectPart(e.target.value); }}>
-                <option value="">—</option>
-                {PART_PRESETS.map((p) => <option key={p.id} value={p.id}>{t(p.key)}</option>)}
-              </select>
+              <span class="sel">
+                <select value={s.partId || ''} onChange={(e) => { if (e.target.value) act.selectPart(e.target.value); }}>
+                  <option value="">—</option>
+                  {PART_PRESETS.map((p) => <option key={p.id} value={p.id}>{t(p.key)}</option>)}
+                </select>
+              </span>
             </label>
             {s.landformId === 'dune' && DUNE_KINDS.map((d) => (
-              <Btn key={d.id} on={s.duneKind === d.id} cls="is-soft" onClick={() => act.selectDuneKind(d.id)}>{t(d.key)}</Btn>
+              <button
+                key={d.id}
+                type="button"
+                class={`hud-btn${s.duneKind === d.id ? ' is-on' : ''}`}
+                aria-pressed={s.duneKind === d.id}
+                onClick={() => act.selectDuneKind(d.id)}
+              >
+                {t(d.key)}
+              </button>
             ))}
             {s.landformId === 'volcano' && (
-              <label class="chk hud-chk">
+              <label class="chk">
                 <input type="checkbox" checked={!!s.singlePeak} onChange={act.toggleSinglePeak} />
                 {t('lab.singlePeak')}
               </label>
             )}
             <span class="hud-seed">{t('lab.seed', { n: s.seed })}</span>
-            <Btn cls="is-soft" onClick={act.randomizeSeed}>{t('lab.randomSeed')}</Btn>
+            <button type="button" class="hud-btn" onClick={act.randomizeSeed}>{t('lab.randomSeed')}</button>
           </div>
         ) : (
-          <div class="hud-group hud-scenarios">
+          <div class="hud-group ctx-defense">
             {SCENARIOS.filter((x) => !x.free).map((x) => (
-              <Btn key={x.id} on={s.scenarioId === x.id} cls="is-soft" onClick={() => selectScenario(x.id)}>{t(x.i18nKey)}</Btn>
+              <button
+                key={x.id}
+                type="button"
+                class={`hud-btn${s.scenarioId === x.id ? ' is-on' : ''}`}
+                aria-pressed={s.scenarioId === x.id}
+                onClick={() => selectScenario(x.id)}
+              >
+                {t(x.i18nKey)}
+              </button>
             ))}
             <span class="hud-goal">{t('hud.goal', { p: sc.goalDamageMaxPct })}</span>
             <span class="hud-goal">{t('hud.badges', { n: s.badgeCount || 0 })}</span>
           </div>
         )}
-        <div class="hud-group hud-cams">
-          {CAMERAS.map(([id, key]) => (
-            <Btn key={id} on={s.camPreset === id} cls="is-tab" onClick={() => act.setCamera(id)}>{t(key)}</Btn>
-          ))}
-          <Btn on={s.autoOrbit} cls="is-tab" onClick={act.toggleAutoOrbit}>{t('camera.orbit')}</Btn>
-        </div>
+        <div class="hud-spacer" />
       </div>
     </header>
   );

@@ -2,6 +2,7 @@
 import { useWindows, useLocaleTick } from '../store/hooks.js';
 import { WINDOW_DEFS, closeWindow } from '../store/windowStore.js';
 import { t } from '../i18n/index.js';
+import Icon from './icons.jsx';
 
 export default function FloatingWindow({ id, children }) {
   useLocaleTick();
@@ -26,7 +27,7 @@ export default function FloatingWindow({ id, children }) {
           aria-label={t('win.close')}
           onClick={() => closeWindow(id)}
         >
-          ×
+          <Icon name="close" size={14} />
         </button>
       </header>
       <div class="side-body">{children}</div>

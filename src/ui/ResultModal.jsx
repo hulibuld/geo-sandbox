@@ -6,6 +6,7 @@ import { gradeResult, buildChiefDiagnosis } from '../core/assessment.js';
 import { t } from '../i18n/index.js';
 import { dismissResult, resetScene, keepAndRetry, getSim } from '../store/sandboxStore.js';
 import { exportHtml, exportPng, setCompareOpen, focusAt } from '../store/geoActions.js';
+import Icon from './icons.jsx';
 
 export default function ResultModal() {
   const s = useStore();
@@ -27,7 +28,7 @@ export default function ResultModal() {
       <div class="modal-card modal-result">
         <header class="modal-head">
           <h2>{t('result.title')} · {t(sc.i18nKey)}</h2>
-          <button type="button" class="icon-btn" aria-label={t('win.close')} onClick={dismissResult}>×</button>
+          <button type="button" class="icon-btn" aria-label={t('win.close')} onClick={dismissResult}><Icon name="close" size={14} /></button>
         </header>
         <div class="result-hero">
           <div class={`grade grade-${grade.grade}`}>

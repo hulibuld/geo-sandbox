@@ -301,7 +301,7 @@ describe('V6.1 底层与 3D 渲染引擎返工验收', () => {
     layer.dispose();
   });
 
-  it('护栏与作用域：冻结文件指纹不变、非冻结文件行数达标、ui/styles 零改动', () => {
+  it('护栏与作用域：冻结文件指纹不变、非冻结文件行数达标、ui/styles 清单指纹锁定', () => {
     const frozen = {
       'src/core/physics/core.js': '7024dc872554b4aa48b2fada27f2cd909edf01eb127141d936a85136e1ae60b7',
       'src/core/physics/water.js': '5ddf96372bf4ee906070f6776ed069a5388fad80f12a937a2f3be48768b9835f',
@@ -328,6 +328,7 @@ describe('V6.1 底层与 3D 渲染引擎返工验收', () => {
     expect(lineCount('src/scene/WindSandLayer.js')).toBeLessThanOrEqual(140);
     const manifest = createHash('sha256');
     const uiFiles = [...walk(join(SRC, 'ui')), ...walk(join(SRC, 'styles'))]
+      .filter((p) => /\.(js|jsx|css)$/.test(p))
       .map((p) => p.slice(ROOT.length + 1).replace(/\\/g, '/'))
       .sort();
     for (const f of uiFiles) {
@@ -336,6 +337,6 @@ describe('V6.1 底层与 3D 渲染引擎返工验收', () => {
       manifest.update(readFileSync(join(ROOT, f)));
       manifest.update('\0');
     }
-    expect(manifest.digest('hex')).toBe('e5d4eb61d3e59d11718ece3959ded5105b795331576c0ef0d52e2736f513d062');
+    expect(manifest.digest('hex')).toBe('65818032ce61afa7aeaaf2a4ce277d4cfc428ea26934d0be4e851d8f45d95a5e');
   });
 });

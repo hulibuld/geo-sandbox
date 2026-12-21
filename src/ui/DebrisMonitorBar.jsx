@@ -22,14 +22,16 @@ export default function DebrisMonitorBar() {
     if (hist.current.length > 40) hist.current.shift();
   }
   const pts = hist.current.map((y, i) => `${(i / 39) * 120},${26 - y * 24}`).join(' ');
+  const area = hist.current.length > 1 ? `0,26 ${pts} 120,26` : '';
   return (
     <div class="debris-bar" role="status" aria-live="off">
       <strong>{t('debris.title')}</strong>
-      <span>{t('debris.q')} <b>{q.toFixed(1)}</b> m³/s</span>
-      <span>{t('debris.v')} <b>{v.toFixed(1)}</b> m/s</span>
-      <span>{t('debris.depth')} <b>{depth.toFixed(2)}</b> m</span>
-      <svg width="120" height="28" viewBox="0 0 120 28" aria-hidden="true">
-        <polyline fill="none" stroke="#b4532a" stroke-width="1.6" points={pts} />
+      <span class="readout"><i>{t('debris.q')}</i><b>{q.toFixed(1)}</b>m³/s</span>
+      <span class="readout"><i>{t('debris.v')}</i><b>{v.toFixed(1)}</b>{t('unit.mps')}</span>
+      <span class="readout"><i>{t('debris.depth')}</i><b>{depth.toFixed(2)}</b>{t('unit.m')}</span>
+      <svg class="debris-spark" width="120" height="28" viewBox="0 0 120 28" aria-hidden="true">
+        {area && <polygon points={area} fill="currentColor" fill-opacity="0.16" />}
+        <polyline fill="none" stroke="currentColor" stroke-width="1.6" points={pts} />
       </svg>
     </div>
   );

@@ -5,8 +5,11 @@ import { SCULPT_BRUSHES, SCULPT_RADII } from '../core/sculpt.js';
 import { t } from '../i18n/index.js';
 import * as store from '../store/sandboxStore.js';
 import * as act from '../store/geoActions.js';
+import Icon from './icons.jsx';
+import Range from './controls.jsx';
 
 const ENGS = ['forest', 'ditch', 'wall', 'evacuate'];
+const ENG_ICONS = { forest: 'forest', ditch: 'ditch', wall: 'wall', evacuate: 'evacuate' };
 const SCULPTS = ['raise', 'lower', 'smooth', 'trench'];
 const RAIN_PRESETS = [[25, 'rain.mod'], [50, 'rain.heavy'], [85, 'rain.storm'], [100, 'rain.extreme']];
 
@@ -16,32 +19,41 @@ export default function BottomDock() {
   const hc = s.houseCounts || { total: 0, origSafe: 0, relocated: 0, damaged: 0 };
   const free = !Number.isFinite(s.budgetMax);
   const pct = free ? 100 : Math.max(0, Math.min(100, (s.budget / s.budgetMax) * 100));
-  const relocating = s.brush === 'evacuate' && s.relocStage !== 'idle';
-  const startLabel = s.running ? t('action.pause') : t('action.start');
+  const budgetTone = free ? '' : pct <= 0 ? ' is-out' : pct < 25 ? ' is-low' : '';
+  const running = !!s.running;
+  const progress = Math.max(0, Math.min(100, Math.round((s.progress || 0) * 100)));
   return (
     <footer class="bottom-dock">
-      {s.hint && <div class="hint-toast" role="status">{t(s.hint, s.hintVars || {})}</div>}
+      {(running || s.done) && (
+        <div class="dock-progress" aria-hidden="true"><span style={{ width: `${progress}%` }} /></div>
+      )}
       <div class="dock-row dock-status">
         <span class="house-tag">{t('dock.houses', { n: hc.total })}</span>
         <span class="state-chip is-orig">{t('dock.origSafe', { n: hc.origSafe })}</span>
         <span class="state-chip is-new">{t('dock.relocated', { n: hc.relocated })}</span>
-        <span class="state-chip is-bad">{t('dock.damaged', { n: hc.damaged })}</span>
-        <div class="budget">
+        <span class={`state-chip is-bad${hc.damaged > 0 ? ' has' : ''}`}>{t('dock.damaged', { n: hc.damaged })}</span>
+        <div class={`budget${budgetTone}`}>
           <div class="budget-bar"><span style={{ width: `${pct}%` }} /></div>
-          <em>{free ? t('dock.budgetFree') : t('dock.budget', { left: s.budget, max: s.budgetMax })}</em>
+          <span class="readout">
+            {free ? t('dock.budgetFree') : t('dock.budget', { left: s.budget, max: s.budgetMax })}
+          </span>
         </div>
-        <span class="muted dock-note">{lab ? '' : t('dock.budgetHint')}</span>
+        {running && (
+          <span class="readout"><i>{t('dock.remaining', { n: s.remainingSec })}</i><b>{progress}%</b></span>
+        )}
+        {!lab && <span class="muted dock-note">{t('dock.budgetHint')}</span>}
       </div>
+
       {lab && (
         <div class="dock-row dock-sculpt">
-          <span class="dock-label">⛏</span>
+          <span class="dock-label" aria-hidden="true"><Icon name="sculpt" size={15} /></span>
           {SCULPTS.map((b) => (
             <button
               key={b}
               type="button"
               class={`tool-btn${s.brush === b ? ' is-on' : ''}`}
               aria-pressed={s.brush === b}
-              disabled={s.running}
+              disabled={running}
               onClick={() => store.setBrush(b)}
             >
               {t(SCULPT_BRUSHES[b].key)}
@@ -49,17 +61,24 @@ export default function BottomDock() {
           ))}
           <div class="seg-row">
             {SCULPT_RADII.map((r, i) => (
-              <button key={r} type="button" class={`seg${s.sculptRadius === i ? ' is-on' : ''}`} onClick={() => act.setSculptRadius(i)}>
+              <button
+                key={r}
+                type="button"
+                class={`seg${s.sculptRadius === i ? ' is-on' : ''}`}
+                aria-pressed={s.sculptRadius === i}
+                onClick={() => act.setSculptRadius(i)}
+              >
                 {t('brush.radius', { n: r })}
               </button>
             ))}
           </div>
           <span class="muted">{t('brush.free')}</span>
-          <button type="button" class="btn btn-mini" disabled={s.running || s.eroding} onClick={store.runErosion}>
+          <button type="button" class="btn btn-mini" disabled={running || s.eroding} onClick={store.runErosion}>
             {t('dock.erosion')}
           </button>
         </div>
       )}
+
       <div class="dock-row dock-main">
         <div class="brush-group">
           {ENGS.map((b) => (
@@ -68,54 +87,64 @@ export default function BottomDock() {
               type="button"
               class={`brush-btn${s.brush === b ? ' is-on' : ''}`}
               aria-pressed={s.brush === b}
-              disabled={s.running}
+              disabled={running}
               onClick={() => store.setBrush(b)}
             >
+              <Icon name={ENG_ICONS[b]} size={18} />
               <strong>{t('brush.' + b)}</strong>
-              <small>{t('brush.mech.' + b)}</small>
               <em>{b === 'evacuate' ? t('brush.costHouse', { n: BRUSHES[b].cost }) : t('brush.costGrid', { n: BRUSHES[b].cost })}</em>
+              <small>{t('brush.mech.' + b)}</small>
             </button>
           ))}
         </div>
+
         <div class="rain-group">
-          <label class="rain-slider">
-            <span>{t('rain.label')} <b>{s.rain} mm/d</b></span>
-            <input
-              type="range"
-              min="10"
-              max="100"
-              step="5"
-              value={s.rain}
-              disabled={s.running}
-              aria-label={t('rain.label')}
-              onInput={(e) => store.setRain(Number(e.target.value))}
-            />
-          </label>
+          <div class="rain-head">
+            <Icon name="rain" size={14} />
+            <span>{t('rain.label')}</span>
+            <span class="readout"><b>{s.rain}</b> {t('unit.mm_d')}</span>
+          </div>
+          <Range
+            value={s.rain}
+            min={10}
+            max={100}
+            step={5}
+            disabled={running}
+            label={t('rain.label')}
+            onInput={(e) => store.setRain(Number(e.target.value))}
+          />
           <div class="rain-presets">
             {RAIN_PRESETS.map(([v, key]) => (
-              <button key={v} type="button" class={`seg${s.rain === v ? ' is-on' : ''}`} disabled={s.running} onClick={() => store.setRain(v)}>
+              <button
+                key={v}
+                type="button"
+                class={`seg${s.rain === v ? ' is-on' : ''}`}
+                aria-pressed={s.rain === v}
+                disabled={running}
+                onClick={() => store.setRain(v)}
+              >
                 {t(key)}
               </button>
             ))}
           </div>
         </div>
+
         <div class="action-group">
-          <button type="button" class="btn" disabled={s.running || !s.undoDepth} onClick={store.undo}>
-            {s.undoDepth ? t('action.undoN', { n: s.undoDepth }) : t('action.undo')}
+          <button type="button" class="btn" disabled={running || !s.undoDepth} onClick={store.undo}>
+            <Icon name="undo" size={14} />{s.undoDepth ? t('action.undoN', { n: s.undoDepth }) : t('action.undo')}
           </button>
-          <button type="button" class={`btn btn-primary${s.running ? ' is-running' : ''}`} onClick={store.toggleStorm}>
-            {startLabel}
+          <button
+            type="button"
+            class={`btn btn-primary btn-storm${running ? ' is-running' : ''}`}
+            onClick={store.toggleStorm}
+          >
+            <Icon name={running ? 'pause' : 'play'} size={14} />{running ? t('action.pause') : t('action.start')}
           </button>
-          <button type="button" class="btn" disabled={s.running} onClick={store.resetScene}>{t('action.reset')}</button>
+          <button type="button" class="btn" disabled={running} onClick={store.resetScene}>
+            <Icon name="reset" size={14} />{t('action.reset')}
+          </button>
         </div>
       </div>
-      {relocating && (
-        <div class="dock-row dock-reloc" role="status">
-          <span>{t('dock.relocateStep')}</span>
-          <button type="button" class="btn btn-mini" onClick={store.relocateAll}>{t('dock.relocateAll')}</button>
-          <button type="button" class="btn btn-mini" onClick={store.cancelRelocate}>{t('dock.cancelPick')}</button>
-        </div>
-      )}
     </footer>
   );
 }

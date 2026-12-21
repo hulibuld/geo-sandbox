@@ -174,6 +174,7 @@ export default {
   'view.elev': 'Hypsometric',
   'view.temp': 'Temperature',
   'view.precip': 'Orographic rain',
+  'view.erode': 'Erosion heat',
   'inspector.display': 'Overlays',
   'view.contours': 'Contours',
   'view.hachure': 'Hachures',
@@ -310,4 +311,7 @@ export default {
   'erosion.play': 'Play', 'erosion.pause': 'Pause', 'erosion.step': 'Step', 'erosion.reset': 'Reset',
   'inspector.showFps': 'Show live FPS in top bar',
   'debris.title': 'Debris-flow monitor', 'debris.q': 'Discharge Q', 'debris.v': 'Velocity v', 'debris.depth': 'Max burial',
+  'hud.locale': 'Language', 'hud.theme': 'Theme',
+  'carto.scale': 'Scale', 'carto.azimuth': 'Azimuth',
+  'dock.remaining': '{n} s left',
 };

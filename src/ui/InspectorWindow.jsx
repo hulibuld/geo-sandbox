@@ -10,6 +10,8 @@ import { setShowFps } from '../store/viewActions.js';
 import {
   stepErosion, toggleErosionPlay, resetErosion, stepWind, toggleWindPlay, resetWind,
 } from '../store/erosionActions.js';
+import Range from './controls.jsx';
+import Icon from './icons.jsx';
 
 const VIEWS = ['real', 'fos', 'slope', 'aspect', 'flow', 'elev', 'temp', 'precip', 'erode'];
 const TOGGLES = [
@@ -23,7 +25,7 @@ function Slider({ label, value, min, max, step, onChange, unit }) {
   return (
     <label class="slider-row">
       <span>{label}</span>
-      <input type="range" min={min} max={max} step={step} value={value} onInput={(e) => onChange(Number(e.target.value))} />
+      <Range value={value} min={min} max={max} step={step} onInput={(e) => onChange(Number(e.target.value))} />
       <em>{value}{unit || ''}</em>
     </label>
   );
@@ -70,14 +72,14 @@ export default function InspectorWindow() {
       <section>
         <h4>{t('erosion.title')}</h4>
         <div class="seg-row">
-          <button type="button" class={`seg${s.erodingPlay ? ' is-on' : ''}`} onClick={toggleErosionPlay}>
+          <button type="button" class={`seg${s.erodingPlay ? ' is-on' : ''}`} aria-pressed={!!s.erodingPlay} onClick={toggleErosionPlay}>
             {t('erosion.flow')} · {s.erodingPlay ? t('erosion.pause') : t('erosion.play')}
           </button>
           <button type="button" class="seg" onClick={stepErosion}>{t('erosion.step')}</button>
           <button type="button" class="seg" onClick={resetErosion}>{t('erosion.reset')}</button>
         </div>
         <div class="seg-row">
-          <button type="button" class={`seg${s.windPlay ? ' is-on' : ''}`} onClick={toggleWindPlay}>
+          <button type="button" class={`seg${s.windPlay ? ' is-on' : ''}`} aria-pressed={!!s.windPlay} onClick={toggleWindPlay}>
             {t('erosion.wind')} · {s.windPlay ? t('erosion.pause') : t('erosion.play')}
           </button>
           <button type="button" class="seg" onClick={stepWind}>{t('erosion.step')}</button>
@@ -89,7 +91,7 @@ export default function InspectorWindow() {
         <Slider label={t('weather.windDir', { n: '' })} value={Math.round(s.windDirDeg)} min={0} max={360} step={5} unit="°" onChange={(v) => lab && setWeather({ windDirDeg: v })} />
         <Slider label={t('weather.windSpeed', { n: '' })} value={Math.round(s.windSpeed)} min={0} max={20} step={1} unit=" m/s" onChange={(v) => lab && setWeather({ windSpeed: v })} />
         <Slider label={t('weather.t0', { n: '' })} value={Math.round(s.seaTemp)} min={0} max={38} step={1} unit=" ℃" onChange={(v) => lab && setWeather({ t0: v })} />
-        <Slider label="☀" value={Math.round(s.sunHour)} min={0} max={23} step={1} unit=" h" onChange={setSunHour} />
+        <Slider label={<Icon name="sun" size={13} />} value={Math.round(s.sunHour)} min={0} max={23} step={1} unit=" h" onChange={setSunHour} />
         <div class="kv"><span>{t('weather.summitTemp', { v: ws.summitTemp.toFixed(1) })}</span></div>
         <div class="kv"><span>{t('weather.windward', { v: ws.meanPrecipWindward.toFixed(0) })}</span></div>
         <div class="kv"><span>{t('weather.leeward', { v: ws.meanPrecipLeeward.toFixed(0) })}</span></div>
