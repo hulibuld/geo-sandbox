@@ -10,14 +10,6 @@ const DOT = { fill: 'currentColor', stroke: 'none' };
 const SOLID = { fill: 'currentColor', stroke: 'currentColor', 'stroke-width': 1.2, 'stroke-linejoin': 'round' };
 
 const SHAPES = {
-  mark: (
-    <g stroke="none">
-      <rect width="24" height="24" fill="#12303b" />
-      <path d="M1.6 20.6C4.2 15.2 6.2 10.8 7.2 8.8 7.8 7.6 8.9 7.6 9.5 8.8 10.8 11.4 12.4 15.2 13.8 20.6Z" fill="#f4efe3" />
-      <path d="M11.2 20.6C13.2 15.6 14.7 11.8 15.5 10.2 16.1 9.1 17.2 9.1 17.8 10.2 19.2 12.8 20.8 16.6 22.4 20.6Z" fill="#f4efe3" />
-      <path d="M14.6 11.8C10.4 13 9 15 10.6 17 12 18.8 12.6 20.4 11 24L15 24C16.2 20.6 15.4 18.6 14.4 17 13.2 15.2 13.8 13.6 16.4 12.4Z" fill="#2fd3c3" />
-    </g>
-  ),
   layers: (
     <>
       <path d="M12 3.5 20.5 8 12 12.5 3.5 8Z" />

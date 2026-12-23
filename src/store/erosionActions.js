@@ -34,6 +34,8 @@ export function toggleErosionPlay() {
     notify();
     return;
   }
+  const sim = getSim();
+  if (!sim || sim.running) return;
   stepErosion();
   s.erodingPlay = true;
   erodeTimer = setInterval(() => {
@@ -72,8 +74,11 @@ export function toggleWindPlay() {
     notify();
     return;
   }
+  const sim = getSim();
+  if (!sim || sim.running) return;
   s.windPlay = true;
   s.windEroding = true;
+  stepWind();
   windTimer = setInterval(() => {
     const sim = getSim();
     if (!sim || sim.running) { stopWind(); notify(); return; }

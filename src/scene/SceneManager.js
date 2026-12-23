@@ -322,6 +322,7 @@ export function createSceneManager(canvas) {
   }
 
   function dispose() {
+    if (moveTimer) { clearTimeout(moveTimer); moveTimer = 0; }
     disposed = true;
     if (raf) cancelAnimationFrame(raf);
     raf = 0;

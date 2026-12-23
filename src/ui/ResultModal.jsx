@@ -1,5 +1,4 @@
 // src/ui/ResultModal.jsx —— 灾情复盘弹层：评级/星级、零干预基线、逐户死因、勋章与导出。
-import { useEffect } from 'preact/hooks';
 import { useStore } from '../store/hooks.js';
 import { scenarioById } from '../core/scenarios.js';
 import { gradeResult, buildChiefDiagnosis } from '../core/assessment.js';
@@ -10,12 +9,6 @@ import Icon from './icons.jsx';
 
 export default function ResultModal() {
   const s = useStore();
-  useEffect(() => {
-    if (!s.result) return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') dismissResult(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [!!s.result]);
   const res = s.result;
   if (!res) return null;
   const sc = scenarioById(s.scenarioId);

@@ -27,9 +27,12 @@ import zhCN from '../src/i18n/zh-CN.js';
 import zhTW from '../src/i18n/zh-TW.js';
 import en from '../src/i18n/en.js';
 import {
-  initStore, getSim, getState, resetTransient, toggleStorm, undo, resetScene, pushUndo,
+  initStore, getSim, getState, resetTransient, toggleStorm, undo, resetScene, pushUndo, selectScenario,
 } from '../src/store/sandboxStore.js';
 import { exportHtml } from '../src/store/exportActions.js';
+import { buildSnapshot, applySnapshot } from '../src/core/snapshot.js';
+import { toggleErosionPlay, toggleWindPlay } from '../src/store/erosionActions.js';
+import { syncRainSound } from '../src/audio/rainSound.js';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SRC = join(ROOT, 'src');
@@ -637,5 +640,101 @@ describe('V6.5 封板修复验收', () => {
     expect(props).not.toMatch(/applyWindSway|createTreeWindUniforms|uWindSpeed/);
     const amb = read('src/scene/ambientTrees.js');
     expect(amb).not.toMatch(/applyWindSway|uWindSpeed/);
+  });
+});
+
+describe('V6.5.1 终版封板深度修复验收', () => {
+  async function captureHtmlExport() {
+    const prevDoc = globalThis.document;
+    const prevCreate = URL.createObjectURL;
+    const prevRevoke = URL.revokeObjectURL;
+    const blobs = [];
+    globalThis.document = { createElement: () => ({ click() {}, remove() {} }), body: { appendChild() {} } };
+    URL.createObjectURL = (b) => { blobs.push(b); return 'blob:test'; };
+    URL.revokeObjectURL = () => {};
+    try {
+      exportHtml();
+      return await blobs[0].text();
+    } finally {
+      globalThis.document = prevDoc;
+      URL.createObjectURL = prevCreate;
+      if (prevRevoke) URL.revokeObjectURL = prevRevoke;
+    }
+  }
+
+  it('暴雨前导出 HTML 报告统计已建植树、截水沟与挡土墙工程量', async () => {
+    initStore();
+    resetScene();
+    const sim = getSim();
+    sim.int.treeCenter[10] = 1;
+    sim.int.treeCenter[11] = 1;
+    sim.int.ditch[20] = 1;
+    sim.int.wall[30] = 1;
+    sim.int.wall[31] = 1;
+    sim.int.wall[32] = 1;
+    const html = await captureHtmlExport();
+    expect(html).toContain('工程量：植树 2 株 · 截水排洪沟 1 格 · 挡土墙 3 格。');
+  });
+
+  it('跨剧本快照往返恢复 scenarioId、free 与 debris 标志', () => {
+    initStore();
+    resetScene();
+    selectScenario('free_sandbox');
+    const freeSnap = buildSnapshot(getSim(), getState());
+    selectScenario('southwest_canyon');
+    applySnapshot(getSim(), freeSnap);
+    expect(getSim().scenario.id).toBe('free_sandbox');
+    expect(getSim().scenario.free).toBe(true);
+    selectScenario('zhejiang_hill');
+    const hillSnap = buildSnapshot(getSim(), getState());
+    selectScenario('southwest_canyon');
+    applySnapshot(getSim(), hillSnap);
+    expect(getSim().scenario.id).toBe('zhejiang_hill');
+    expect(getSim().scenario.debris).toBe(false);
+    expect(getSim().houses.length).toBe(scenarioById('zhejiang_hill').village.count);
+  });
+
+  it('暴雨运行期间拦截流水侵蚀与风力侵蚀自动播放', () => {
+    initStore();
+    resetScene();
+    const sim = getSim();
+    sim.running = true;
+    toggleErosionPlay();
+    toggleWindPlay();
+    expect(getState().erodingPlay).toBe(false);
+    expect(getState().windPlay).toBe(false);
+    sim.running = false;
+    resetScene();
+  });
+
+  it('静音约束覆盖启动暴雨与雷声，且零音量不提前创建 AudioContext', () => {
+    const storeSrc = read('src/store/sandboxStore.js');
+    expect(storeSrc).toMatch(/syncRainSound\(state\.muted \? 0 : sim\.rain\)/);
+    const atmSrc = read('src/scene/Atmosphere.js');
+    expect(atmSrc).toMatch(/state && !state\.muted\) triggerThunder\(\)/);
+    const soundSrc = read('src/audio/rainSound.js');
+    expect(soundSrc).toMatch(/if \(!ctx && !\(level > 0\)\) return;/);
+    const prevWin = globalThis.window;
+    let created = 0;
+    globalThis.window = { AudioContext: class { constructor() { created++; } } };
+    try {
+      syncRainSound(0);
+      expect(created).toBe(0);
+    } finally {
+      globalThis.window = prevWin;
+    }
+  });
+
+  it('泥石流巨砾横向滚轴、脏标记缓存与低帧率弹窗 aria-label 插值', () => {
+    const debris = read('src/scene/DebrisFlowMesh.js');
+    expect(debris).toMatch(/ax: px, az: pz/);
+    expect(debris).toMatch(/axisVec\.set\(b\.ax, 0, b\.az\)/);
+    expect(debris).not.toMatch(/axisVec\.set\(tan\.x, 0, tan\.z\)/);
+    expect(debris).toMatch(/sim\.version\}\|\$\{sim\.steps\}/);
+    expect(debris).toMatch(/Math\.floor\(p\.front\)/);
+    expect(debris).toMatch(/cacheKey = ''/);
+    const perf = read('src/ui/PerfAlertModal.jsx');
+    expect(perf).toMatch(/t\('perf\.title', \{ fps: s\.liveFps \|\| 0 \}\)/);
+    expect(perf).not.toMatch(/aria-label=\{t\('perf\.title'\)\}/);
   });
 });

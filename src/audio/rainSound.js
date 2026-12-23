@@ -57,6 +57,7 @@ function ensureCtx() {
 export function syncRainSound(level) {
   try {
     if (typeof window === 'undefined') return;
+    if (!ctx && !(level > 0)) return;
     const c = ensureCtx();
     if (!c) return;
     if (c.state === 'suspended') c.resume();

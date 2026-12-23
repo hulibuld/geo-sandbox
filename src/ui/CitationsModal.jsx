@@ -1,5 +1,4 @@
 // src/ui/CitationsModal.jsx —— 公式与出处弹层：按模块分组展示 CITATIONS 全部已发表文献。
-import { useEffect } from 'preact/hooks';
 import { useStore } from '../store/hooks.js';
 import { CITATIONS } from '../core/citations.js';
 import { t } from '../i18n/index.js';
@@ -14,12 +13,6 @@ const GROUPS = [
 
 export default function CitationsModal() {
   const s = useStore();
-  useEffect(() => {
-    if (s.modal !== 'citations') return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') closeModal(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [s.modal]);
   if (s.modal !== 'citations') return null;
   const listed = new Set();
   const groups = GROUPS.map(([key, ids]) => ({

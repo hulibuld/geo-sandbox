@@ -248,8 +248,11 @@ export function toggleAutoOrbit() {
   notify();
 }
 
+let lectureVe = null;
 export function startLecture() {
   const st = getState();
+  const sim = getSim();
+  if (!st.lectureOpen) lectureVe = sim ? sim.ve : null;
   st.lectureOpen = true;
   st.lectureStep = 0;
   applyLectureStep(0);
@@ -262,7 +265,14 @@ export function setLectureStep(n) {
   notify();
 }
 export function exitLecture() {
-  getState().lectureOpen = false;
+  const st = getState();
+  st.lectureOpen = false;
+  const sim = getSim();
+  if (sim && lectureVe != null) {
+    simSetVE(sim, lectureVe);
+    syncSim();
+  }
+  lectureVe = null;
   notify();
 }
 function applyLectureStep(step) {
@@ -273,7 +283,7 @@ function applyLectureStep(step) {
   if (step === 0) {
     setCamera('top');
     if (sim) simSetVE(sim, 0.35);
-    openWindow('contour2d');
+    openWindow('mapprofile');
     st.showContours = true;
   } else if (step === 1) {
     setCamera('persp');
@@ -285,9 +295,9 @@ function applyLectureStep(step) {
     st.viewMode = 4;
     st.showHachure = true;
     st.showParts = true;
-    openWindow('contour2d');
+    openWindow('mapprofile');
   } else if (step === 4) {
-    openWindow('profile');
+    openWindow('mapprofile');
     setCamera('profile');
   } else if (step === 5) {
     st.viewMode = 1;

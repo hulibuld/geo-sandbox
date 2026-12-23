@@ -51,6 +51,8 @@ export function loadPlan(slot) {
   if (!sim || !plan) return;
   resetTransient();
   applySnapshot(sim, plan.snap);
+  st.scenarioId = sim.scenario.id;
+  st.mode = sim.scenario.free ? 'lab' : 'defense';
   if (plan.snap.a) st.profile = { a: plan.snap.a, b: plan.snap.b || st.profile.b };
   st.result = null;
   syncSim();
@@ -80,12 +82,21 @@ export function exportHtml() {
   const sim = getSim();
   const st = getState();
   if (!sim) return;
+  const works = { forest: 0, ditch: 0, wall: 0 };
+  if (!st.result) {
+    const int = sim.int;
+    for (let k = 0; k < int.treeCenter.length; k++) {
+      if (int.treeCenter[k]) works.forest++;
+      if (int.ditch[k]) works.ditch++;
+      if (int.wall[k]) works.wall++;
+    }
+  }
   const res = st.result || {
     houses: sim.houses.map((h, idx) => ({
       n: idx + 1, relocated: !!h.relocated, damaged: !!h.damaged,
       damageCause: h.damageCause || 'none', deposit: h.deposit || 0,
     })),
-    works: { forest: 0, ditch: 0, wall: 0 }, budgetLeft: sim.budget,
+    works, budgetLeft: sim.budget,
     total: sim.houses.length, damaged: sim.houses.filter((h) => h.damaged).length,
     relocated: sim.houses.filter((h) => h.relocated).length, slideVolumeM3: 0,
   };
@@ -117,7 +128,10 @@ export function importJsonFile(file) {
       const sim = getSim();
       if (!sim || !applySnapshot(sim, snap)) throw new Error('bad');
       resetTransient();
-      if (snap.a) getState().profile = { a: snap.a, b: snap.b || getState().profile.b };
+      const st = getState();
+      st.scenarioId = sim.scenario.id;
+      st.mode = sim.scenario.free ? 'lab' : 'defense';
+      if (snap.a) st.profile = { a: snap.a, b: snap.b || st.profile.b };
       setHint('hint.imported');
       syncSim();
       notify();
@@ -133,6 +147,7 @@ export async function copyShareLink() {
   if (!sim) return;
   const code = encodeSnapshot(buildSnapshot(sim, getState()));
   const url = `${location.origin}${location.pathname}#s=${code}`;
+  try { history.replaceState(null, '', `#s=${code}`); } catch (e) { /* 地址栏兜底不可用时忽略 */ }
   let ok = false;
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {

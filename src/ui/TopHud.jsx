@@ -8,6 +8,7 @@ import { setMuted } from '../store/viewActions.js';
 import * as act from '../store/geoActions.js';
 import Icon from './icons.jsx';
 import SettingsPopover from './SettingsPopover.jsx';
+import logo from '../assets/logo.js';
 
 const LAYERS = [
   [0, 'layer.real'], [1, 'layer.fos'], [2, 'layer.slope'], [3, 'layer.aspect'],
@@ -37,7 +38,7 @@ export default function TopHud() {
     <header class="top-hud">
       <div class="hud-row hud-main">
         <div class="brand">
-          <span class="brand-mark" aria-hidden="true"><Icon name="mark" size={16} /></span>
+          <img class="brand-mark" src={logo} alt="" aria-hidden="true" />
           <div class="brand-text">
             <strong>{t('app.title')}</strong>
             <small>{t(sc.i18nKey)} · {s.gridN}×{s.gridN}</small>

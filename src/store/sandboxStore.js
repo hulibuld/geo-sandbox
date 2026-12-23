@@ -138,7 +138,10 @@ export function initStore() {
   state.locale = getLocale();
   state.theme = initTheme();
   const hashSnap = typeof location !== 'undefined' ? readHashSnapshot(location.hash) : null;
-  if (hashSnap && applySnapshot(sim, hashSnap) && hashSnap.a) state.profile = { a: hashSnap.a, b: hashSnap.b || state.profile.b };
+  if (hashSnap && applySnapshot(sim, hashSnap)) {
+    state.scenarioId = sim.scenario.id; state.mode = sim.scenario.free ? 'lab' : 'defense';
+    if (hashSnap.a) state.profile = { a: hashSnap.a, b: hashSnap.b || state.profile.b };
+  }
   markLandformVisited(sim.landformId);
   syncSim();
   return state;
@@ -238,10 +241,7 @@ export function paintCell(k) {
   return res;
 }
 
-export function pushUndo(entry) {
-  undoStack.push(entry);
-  if (undoStack.length > MAX_UNDO) undoStack.shift();
-}
+export function pushUndo(entry) { undoStack.push(entry); if (undoStack.length > MAX_UNDO) undoStack.shift(); }
 export { placeRelocation, relocateAll, setRelocPreview, cancelRelocate } from './relocationActions.js';
 
 export function undo() {
@@ -278,7 +278,7 @@ export function toggleStorm() {
   state.brush = null;
   state.relocStage = 'idle';
   setHint(null);
-  syncRainSound(sim.rain);
+  syncRainSound(state.muted ? 0 : sim.rain);
   syncSim();
   notify();
   loop.start();

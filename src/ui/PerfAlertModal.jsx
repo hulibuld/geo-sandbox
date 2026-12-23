@@ -7,7 +7,7 @@ export default function PerfAlertModal() {
   const s = useStore();
   if (!s.perfAlertOpen) return null;
   return (
-    <div class="perf-mask" role="dialog" aria-modal="true" aria-label={t('perf.title')}>
+    <div class="perf-mask" role="dialog" aria-modal="true" aria-label={t('perf.title', { fps: s.liveFps || 0 })}>
       <div class="perf-card">
         <h2>{t('perf.title', { fps: s.liveFps || 0 })}</h2>
         <p>{t('perf.desc')}</p>

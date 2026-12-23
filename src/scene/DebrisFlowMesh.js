@@ -105,6 +105,9 @@ export function createDebrisFlowMesh(scene) {
   const dummy = new Object3D();
   const axisVec = new Vector3();
   const bRoll = new Float32Array(36);
+  let cacheKey = '';
+  let cacheBoulders = [];
+  let cacheFronts = [];
 
   const spPos = new Float32Array(SPLASH_MAX * 3);
   const spVel = new Float32Array(SPLASH_MAX * 3);
@@ -157,35 +160,12 @@ export function createDebrisFlowMesh(scene) {
     spGeo.attributes.position.needsUpdate = true;
   }
 
-  function update(sim, state, dt, timeSec, terrain, q) {
-    mat.uniforms.uTime.value = timeSec;
-    const sky = state._skyState;
-    if (sky) {
-      mat.uniforms.uSunDir.value.set(sky.lightDir[0], sky.lightDir[1], sky.lightDir[2]);
-      mat.uniforms.uLightColor.value.setRGB(sky.lightRgb[0], sky.lightRgb[1], sky.lightRgb[2]);
-      const hi = 0.35 + sky.hemiIntensity * 0.45;
-      mat.uniforms.uAmbientColor.value.setRGB(
-        sky.hemiSky[0] * hi + sky.hemiGround[0] * 0.2,
-        sky.hemiSky[1] * hi + sky.hemiGround[1] * 0.2,
-        sky.hemiSky[2] * hi + sky.hemiGround[2] * 0.2,
-      );
-    }
-    const flow = sim.flow;
-    if (!flow || !flow.paths || !flow.paths.length) {
-      ribbon.visible = false;
-      boulders.count = 0;
-      updateSplash(dt);
-      return;
-    }
-    ribbon.visible = true;
-    mat.uniforms.uSurge.value = sim.running ? 0.75 + Math.min(0.25, sim.rain / 400) : 0.35;
-    const N = flow.N;
-    const grid = sim.grid;
-    const maxSegs = Math.max(12, (q && q.debrisSegments) || 52);
-    const bPerPath = Math.max(1, (q && q.bouldersPerPath) || 4);
+  function rebuildFlow(flow, terrain, grid, N, maxSegs, bPerPath) {
     let vc = 0;
     let bi = 0;
     let segsUsed = 0;
+    cacheBoulders = [];
+    cacheFronts = [];
     for (const path of flow.paths) {
       if (segsUsed >= maxSegs) break;
       const front = Math.floor(path.front);
@@ -249,20 +229,14 @@ export function createDebrisFlowMesh(scene) {
         prev = cur;
         if (q === resN || q % Math.max(1, Math.floor(resN / bPerPath)) === 0) {
           if (bi < 36 && depth > 0.04) {
-            bRoll[bi] += dt * 2.4;
-            axisVec.set(tan.x, 0, tan.z).normalize();
-            dummy.position.set(point.x + Math.sin(q * 2.1) * 0.012, gy + 0.018, point.z + Math.cos(q * 1.7) * 0.012);
-            dummy.quaternion.setFromAxisAngle(axisVec, bRoll[bi]);
-            const sc = 0.7 + (depth * 4) % 0.8;
-            dummy.scale.set(sc, sc, sc);
-            dummy.updateMatrix();
-            boulders.setMatrixAt(bi, dummy.matrix);
+            cacheBoulders.push({
+              x: point.x + Math.sin(q * 2.1) * 0.012, y: gy + 0.018,
+              z: point.z + Math.cos(q * 1.7) * 0.012,
+              ax: px, az: pz, sc: 0.7 + (depth * 4) % 0.8,
+            });
             bi++;
           }
-          if (q === resN) {
-            spawnSplash(point.x, gy + 0.02, point.z, pz, px);
-            spawnSplash(point.x, gy + 0.02, point.z, pz, px);
-          }
+          if (q === resN) cacheFronts.push({ x: point.x, y: gy + 0.02, z: point.z, tx: pz, tz: px });
         }
       }
     }
@@ -270,8 +244,56 @@ export function createDebrisFlowMesh(scene) {
     geo.attributes.position.needsUpdate = true;
     geo.attributes.uv.needsUpdate = true;
     geo.attributes.aNormal.needsUpdate = true;
-    boulders.count = bi;
+  }
+
+  function update(sim, state, dt, timeSec, terrain, q) {
+    mat.uniforms.uTime.value = timeSec;
+    const sky = state._skyState;
+    if (sky) {
+      mat.uniforms.uSunDir.value.set(sky.lightDir[0], sky.lightDir[1], sky.lightDir[2]);
+      mat.uniforms.uLightColor.value.setRGB(sky.lightRgb[0], sky.lightRgb[1], sky.lightRgb[2]);
+      const hi = 0.35 + sky.hemiIntensity * 0.45;
+      mat.uniforms.uAmbientColor.value.setRGB(
+        sky.hemiSky[0] * hi + sky.hemiGround[0] * 0.2,
+        sky.hemiSky[1] * hi + sky.hemiGround[1] * 0.2,
+        sky.hemiSky[2] * hi + sky.hemiGround[2] * 0.2,
+      );
+    }
+    const flow = sim.flow;
+    if (!flow || !flow.paths || !flow.paths.length) {
+      cacheKey = '';
+      ribbon.visible = false;
+      boulders.count = 0;
+      updateSplash(dt);
+      return;
+    }
+    ribbon.visible = true;
+    mat.uniforms.uSurge.value = sim.running ? 0.75 + Math.min(0.25, sim.rain / 400) : 0.35;
+    const maxSegs = Math.max(12, (q && q.debrisSegments) || 52);
+    const bPerPath = Math.max(1, (q && q.bouldersPerPath) || 4);
+    let key = `${sim.version}|${sim.steps}|${maxSegs}|${bPerPath}|`;
+    for (const p of flow.paths) key += `${Math.floor(p.front)},`;
+    if (key !== cacheKey) {
+      cacheKey = key;
+      rebuildFlow(flow, terrain, sim.grid, flow.N, maxSegs, bPerPath);
+    }
+    const count = Math.min(36, cacheBoulders.length);
+    for (let i = 0; i < count; i++) {
+      const b = cacheBoulders[i];
+      bRoll[i] += dt * 2.4;
+      axisVec.set(b.ax, 0, b.az).normalize();
+      dummy.position.set(b.x, b.y, b.z);
+      dummy.quaternion.setFromAxisAngle(axisVec, bRoll[i]);
+      dummy.scale.set(b.sc, b.sc, b.sc);
+      dummy.updateMatrix();
+      boulders.setMatrixAt(i, dummy.matrix);
+    }
+    boulders.count = count;
     boulders.instanceMatrix.needsUpdate = true;
+    for (const f of cacheFronts) {
+      spawnSplash(f.x, f.y, f.z, f.tx, f.tz);
+      spawnSplash(f.x, f.y, f.z, f.tx, f.tz);
+    }
     updateSplash(dt);
   }
 

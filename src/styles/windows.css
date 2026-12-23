@@ -83,7 +83,7 @@
   display: grid; grid-template-columns: 92px 1fr 52px; align-items: center; gap: 6px;
   font-size: 11px; color: var(--ink-2); margin: 2px 0;
 }
-.slider-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slider-row span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .slider-row em {
   font-style: normal; font-family: var(--mono); text-align: right; font-size: 10.5px;
   color: var(--ink); font-variant-numeric: tabular-nums;

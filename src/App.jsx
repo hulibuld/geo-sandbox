@@ -31,6 +31,7 @@ import ViewRail from './ui/ViewRail.jsx';
 import Compass from './ui/Compass.jsx';
 import LayerLegend from './ui/LayerLegend.jsx';
 import { dismissResult } from './store/sandboxStore.js';
+import { dismissPerfAlert } from './store/viewActions.js';
 
 const RAIL_W = 52;
 const RAIL_W_OPEN = 212;
@@ -84,16 +85,17 @@ export default function App() {
       if (isTyping(e)) return;
       const st = getState();
       if (e.key === 'Escape') {
+        if (st.perfAlertOpen) { dismissPerfAlert(); return; }
         if (st.modal) { act.closeModal(); return; }
+        if (st.result) { dismissResult(); return; }
         if (st.settingsOpen) { act.setSettingsOpen(false); return; }
         if (st.compareOpen) { act.setCompareOpen(false); return; }
-        if (st.lectureOpen) { act.exitLecture(); return; }
         if (st.exportOpen) { act.setExportOpen(false); return; }
+        if (st.lectureOpen) { act.exitLecture(); return; }
         if (st.relocStage !== 'idle') { cancelRelocate(); return; }
         if (st.brush) { setBrush(null); return; }
         if (st.measureMode) { act.toggleMeasure(); return; }
         if (st.profilePick) { act.clearProfilePick(); return; }
-        if (st.result) { dismissResult(); return; }
         return;
       }
       const sim = getSim();

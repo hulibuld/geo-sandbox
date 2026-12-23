@@ -1,7 +1,8 @@
 // src/core/snapshot.js —— JSON 工程快照、URL #s= 压缩编解码与方案 A/B 指标。
 import {
-  switchLandform, setRain, setSoil, setBaseVeg, setVE, setWeather, refresh,
+  TICKS_PER_SEC, switchLandform, setRain, setSoil, setBaseVeg, setVE, setWeather, refresh,
 } from './simulation.js';
+import { scenarioById } from './scenarios.js';
 import { paintCell } from './intervention.js';
 
 export const SNAPSHOT_VERSION = 5;
@@ -42,6 +43,13 @@ export function buildSnapshot(sim, state) {
 // applySnapshot：把快照写回仿真器（地貌、参数、工程、民居坐标、预算）。
 export function applySnapshot(sim, snap) {
   if (!snap || typeof snap !== 'object' || !snap.landformId) return false;
+  if (snap.scenarioId && snap.scenarioId !== sim.scenario.id) {
+    const sc = scenarioById(snap.scenarioId);
+    if (sc) {
+      sim.scenario = sc;
+      sim.totalSteps = Math.round(sc.stormDurationSec * TICKS_PER_SEC);
+    }
+  }
   switchLandform(sim, snap.landformId, snap.seed, {
     duneKind: snap.duneKind, forbidSidePeak: snap.forbidSidePeak, resetVE: true,
   });

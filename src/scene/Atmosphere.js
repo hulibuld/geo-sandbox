@@ -207,7 +207,7 @@ export function createAtmosphere(scene, renderer, camera) {
         nextBolt = 4 + Math.random() * 5;
         flash = 1;
         flashTimer = 0.14;
-        triggerThunder();
+        if (state && !state.muted) triggerThunder();
       }
     }
     if (flashTimer > 0) {

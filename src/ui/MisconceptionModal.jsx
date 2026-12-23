@@ -1,5 +1,4 @@
 // src/ui/MisconceptionModal.jsx —— 10 张高中地理易错点问答卡，每张可一键在沙盘演示对应地貌/部位。
-import { useEffect } from 'preact/hooks';
 import { useStore } from '../store/hooks.js';
 import { lectureData, t } from '../i18n/index.js';
 import { closeModal, demoLandform } from '../store/geoActions.js';
@@ -7,12 +6,6 @@ import Icon from './icons.jsx';
 
 export default function MisconceptionModal() {
   const s = useStore();
-  useEffect(() => {
-    if (s.modal !== 'misconceptions') return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') closeModal(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [s.modal]);
   if (s.modal !== 'misconceptions') return null;
   const cards = lectureData().cards || [];
   return (
