@@ -195,7 +195,15 @@ export function createPropsLayer(scene) {
       dummy.updateMatrix();
       walls.setMatrixAt(hi, dummy.matrix);
       bases.setMatrixAt(hi, dummy.matrix);
-      windows.setMatrixAt(hi, dummy.matrix);
+      if (h.damaged) {
+        dummy.scale.set(0, 0, 0);
+        dummy.updateMatrix();
+        windows.setMatrixAt(hi, dummy.matrix);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+      } else {
+        windows.setMatrixAt(hi, dummy.matrix);
+      }
       doors.setMatrixAt(hi, dummy.matrix);
       porches.setMatrixAt(hi, dummy.matrix);
       ridges.setMatrixAt(hi, dummy.matrix);

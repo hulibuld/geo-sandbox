@@ -43,7 +43,7 @@ export function createSimulation(scenario, opts = {}) {
     flow: null, flowInfo: null, wallDown: null, prevH: new Float32Array(grid.N * grid.N),
     houses: landformId === 'dune' ? [] : createHouses(grid, scenario.village, villageWaterLevel(landformId, built.built)),
     rain: scenario.defaultRain, budget: scenario.budget,
-    running: false, done: false, steps: 0,
+    running: false, done: false, earlyRated: false, steps: 0,
     totalSteps: Math.round(scenario.stormDurationSec * TICKS_PER_SEC),
     peakRunoff: 0, lastResult: null, diagCache: null, diagKey: '', version: 0,
     _siteCache: null, _wxCache: null,
@@ -54,12 +54,8 @@ export function createSimulation(scenario, opts = {}) {
 
 function resetHouseDamage(sim) {
   for (const h of sim.houses) {
-    h.damaged = false;
-    h.damageCause = 'none';
-    h.damageMetric = 0;
-    h.deposit = 0;
-    h.peakWaterDepth = 0;
-    h.minFos = Infinity;
+    h.damaged = false; h.damageCause = 'none'; h.damageMetric = 0;
+    h.deposit = 0; h.peakWaterDepth = 0; h.minFos = Infinity;
   }
 }
 
@@ -70,15 +66,10 @@ export function refresh(sim) {
   });
   sim.wallDown = computeWallDown(sim.workGrid, sim.int);
   sim.dyn = createDyn(sim.workGrid, sim.int, sim.rain, REG_M);
-  sim.flow = null;
-  sim.flowInfo = null;
-  sim.running = false;
-  sim.done = false;
-  sim.steps = 0;
-  sim.peakRunoff = 0;
-  sim.lastResult = null;
-  sim._siteCache = null;
-  sim._wxCache = null;
+  sim.flow = null; sim.flowInfo = null;
+  sim.running = false; sim.done = false; sim.earlyRated = false; sim.steps = 0;
+  sim.peakRunoff = 0; sim.lastResult = null;
+  sim._siteCache = null; sim._wxCache = null;
   resetHouseDamage(sim);
   sim.version++;
 }
@@ -249,23 +240,26 @@ export function resumeStorm(sim) {
 
 export function startStorm(sim) {
   if (sim.running) return false;
-  if (!sim.done && sim.steps > 0) return resumeStorm(sim);
+  if (!sim.done && sim.steps > 0) { sim.earlyRated = false; return resumeStorm(sim); }
   refresh(sim);
   sim.running = true;
   sim.done = false;
+  sim.earlyRated = false;
   if (sim.scenario.debris) setupDebrisFlow(sim);
   return true;
 }
 
 export function pauseStorm(sim) { sim.running = false; }
 
-// updateHouses：按当前坐标逐户判定死因（异地新址同样接受暴雨检验）。
+// updateHouses：按当前坐标逐户判定死因（异地新址同样接受暴雨检验）；损毁状态不可逆。
 export function updateHouses(sim) {
   for (const h of sim.houses) {
     const k = h.k;
     const dynDep = sim.dyn.h[k] - sim.dyn.h0[k];
     const flowDep = sim.flow ? sim.flow.h[k] - sim.flow.h0[k] : 0;
     const slideDep = Math.max(0, dynDep);
+    const slideCut = Math.max(0, -dynDep);
+    const slideMag = slideDep + slideCut;
     const flowDepth = Math.max(0, flowDep);
     const fos = sim.physics.fos[k];
     if (fos < h.minFos) h.minFos = fos;
@@ -274,11 +268,15 @@ export function updateHouses(sim) {
     let cause = 'none';
     let metric = 0;
     if (flowDepth >= DAMAGE_DEPTH_M) { cause = 'debris'; metric = flowDepth; }
-    else if (slideDep >= DAMAGE_DEPTH_M || (fos < 1.0 && slideDep > DAMAGE_DISP_M)) { cause = 'slide'; metric = slideDep; }
+    else if (slideMag >= DAMAGE_DEPTH_M
+      || (fos < 1.0 && slideMag > DAMAGE_DISP_M)
+      || (fos < 0.85 && slideMag > 0.08)) { cause = 'slide'; metric = slideMag; }
     else if (h.peakWaterDepth >= DAMAGE_FLOOD_M) { cause = 'flood'; metric = h.peakWaterDepth; }
-    h.damaged = cause !== 'none';
-    h.damageCause = cause;
-    h.damageMetric = metric;
+    if (cause !== 'none' && (!h.damaged || metric > (h.damageMetric || 0))) {
+      h.damaged = true;
+      h.damageCause = cause;
+      h.damageMetric = metric;
+    }
   }
 }
 
@@ -293,6 +291,10 @@ export function step(sim) {
   }
   updateHouses(sim);
   sim.steps++;
+  if (sim.houses.length > 0 && !sim.earlyRated && sim.houses.every((h) => h.damaged)) {
+    sim.earlyRated = true;
+    sim.lastResult = finish(sim);
+  }
   if (sim.steps >= sim.totalSteps) {
     sim.running = false;
     sim.done = true;

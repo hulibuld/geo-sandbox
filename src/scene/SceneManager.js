@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createCsmShadow } from './csmShadow.js';
 import { createWindSandLayer } from './WindSandLayer.js';
 import { createTerrainMaterial } from './terrainShader.js';
-import { createSceneLayers, houseNear } from './SceneLayers.js';
+import { createSceneLayers, houseNear, houseAtScreen } from './SceneLayers.js';
 import { createPropsLayer } from './PropsLayer.js';
 import { createGeoOverlays } from './GeoOverlays.js';
 import { createHazardOverlay } from './HazardOverlay.js';
@@ -99,17 +99,8 @@ export function createSceneManager(canvas) {
   const picker = createTerrainPicker(camera, canvas, () => layers.getTerrain());
   const pointerCell = picker.pick;
   const tmpV = new Vector3();
-  let W = 1;
-  let H = 1;
-  let raf = 0;
-  let lastTs = 0;
-  let lastCamSeq = -1;
-  let lastPaintMode = false;
-  let wasRunning = false;
-  let drag = null;
-  let hoverCell = null;
-  let lastPaintK = -1;
-  let disposed = false;
+  let W = 1, H = 1, raf = 0, lastTs = 0, lastCamSeq = -1, lastPaintMode = false, wasRunning = false;
+  let drag = null, hoverCell = null, lastPaintK = -1, disposed = false;
 
   function resize() {
     const w = canvas.clientWidth || 1;
@@ -173,11 +164,18 @@ export function createSceneManager(canvas) {
       }
     }
     const cell = pointerCell(e);
-    if (!cell) return;
-    if (state.profilePick) { act.pickProfileCell(cell.i, cell.j); return; }
-    if (state.measureMode) { act.measurePick(cell.i, cell.j); return; }
-    if (state.boreholePick) { act.setBorehole(cell.i, cell.j); return; }
+    if (state.profilePick || state.measureMode || state.boreholePick) {
+      if (!cell) return;
+      if (state.profilePick) { act.pickProfileCell(cell.i, cell.j); return; }
+      if (state.measureMode) { act.measurePick(cell.i, cell.j); return; }
+      act.setBorehole(cell.i, cell.j); return;
+    }
     if (!state.brush || sim.running) return;
+    if (state.brush === 'evacuate' && state.relocStage !== 'pick') {
+      const sidx = houseAtScreen(sim, sx, sy, viewBridge.project, terrain);
+      if (sidx >= 0) { store.selectRelocHouse(-1, sidx); return; }
+    }
+    if (!cell) return;
     if (state.brush === 'evacuate') {
       if (state.relocStage === 'pick') store.placeRelocation(cell.k);
       else store.paintCell(cell.k);

@@ -7,7 +7,12 @@ import { Group, MeshBasicMaterial, Scene } from 'three';
 import { QUALITY_PRESETS, getQualitySpec } from '../src/core/qualityConfig.js';
 import { computeSkyState, bodyDirection, formatClock } from '../src/scene/skyPhysics.js';
 import { DEFAULT_SCENARIO_ID, scenarioById, buildScenarioGrid } from '../src/core/scenarios.js';
-import { createSimulation, runErosionStep, switchLandform } from '../src/core/simulation.js';
+import {
+  createSimulation, runErosionStep, switchLandform, updateHouses, startStorm, step, DAMAGE_DEPTH_M,
+} from '../src/core/simulation.js';
+import { fillLayerValues } from '../src/core/layerValues.js';
+import { layoutCells } from '../src/scene/houseLayout.js';
+import { selectRelocHouse, placeRelocation } from '../src/store/relocationActions.js';
 import { addHouse, canBuildHouse } from '../src/core/houseEdit.js';
 import { createDebrisFlowMesh } from '../src/scene/DebrisFlowMesh.js';
 import { createRiverOverlay } from '../src/scene/RiverOverlay.js';
@@ -893,5 +898,115 @@ describe('V6.6 地貌水体、自由建房与双向动效封板验收', () => {
     exitLecture();
     expect(sim.ve).toBe(0.35);
     resetScene();
+  });
+});
+
+describe('V6.7 损毁判定、提前评级、搬迁连续操作与侵蚀热力验收', () => {
+  it('地基滑塌掏空判定损毁且状态不可逆', () => {
+    const sim = createSimulation(scenarioById('zhejiang_hill'));
+    const h = sim.houses[0];
+    const k = h.k;
+    sim.dyn.h0[k] = 100;
+    sim.dyn.h[k] = 100 - (DAMAGE_DEPTH_M + 0.2);
+    updateHouses(sim);
+    expect(h.damaged).toBe(true);
+    expect(h.damageCause).toBe('slide');
+    expect(h.damageMetric).toBeCloseTo(DAMAGE_DEPTH_M + 0.2, 5);
+    sim.dyn.h[k] = 100;
+    updateHouses(sim);
+    expect(h.damaged).toBe(true);
+    expect(h.damageCause).toBe('slide');
+    expect(h.damageMetric).toBeCloseTo(DAMAGE_DEPTH_M + 0.2, 5);
+  });
+
+  it('全毁立即提前评级但不停雨，零民居不触发', () => {
+    const sim = createSimulation(scenarioById('zhejiang_hill'));
+    startStorm(sim);
+    for (const h of sim.houses) h.damaged = true;
+    step(sim);
+    expect(sim.earlyRated).toBe(true);
+    expect(sim.lastResult).toBeTruthy();
+    expect(sim.steps).toBeLessThan(sim.totalSteps);
+    expect(sim.running).toBe(true);
+    expect(sim.done).toBe(false);
+    const dune = createSimulation(scenarioById('free_sandbox'), { landformId: 'dune', duneKind: 'barchan' });
+    expect(dune.houses.length).toBe(0);
+    startStorm(dune);
+    step(dune);
+    expect(dune.earlyRated).toBe(false);
+    expect(dune.lastResult).toBe(null);
+  });
+
+  it('异地搬迁屏幕优先与视觉排布兜底选房，落址后可连续搬迁', () => {
+    initStore();
+    selectScenario('free_sandbox');
+    const sim = getSim();
+    const state = getState();
+    const N = sim.grid.N;
+    const h0 = sim.houses[0];
+    const h1 = sim.houses[1];
+    h1.i = h0.i + 1; h1.j = h0.j; h1.k = h1.j * N + h1.i;
+    sim.version++;
+    const lay = layoutCells(sim.grid, sim.houses.map((h) => h.k));
+    const tol = Math.max(5.0, N * 0.055);
+    let probe = null;
+    for (let idx = 0; idx < sim.houses.length && !probe; idx++) {
+      const h = sim.houses[idx];
+      const p = lay[idx];
+      if (p.vi !== h.i || p.vj !== h.j) probe = { idx, k: p.vj * N + p.vi };
+    }
+    if (!probe) probe = { idx: 0, k: h0.j * N + Math.min(N - 1, h0.i + 6) };
+    const r = selectRelocHouse(probe.k);
+    expect(r.ok).toBe(true);
+    expect(state.relocStage).toBe('pick');
+    expect(state.relocHouses.length).toBe(1);
+    let expectIdx = -1;
+    let bd = tol;
+    for (let idx = 0; idx < sim.houses.length; idx++) {
+      const h = sim.houses[idx];
+      const p = lay[idx];
+      const d = Math.min(Math.hypot(h.i - (probe.k % N), h.j - ((probe.k / N) | 0)),
+        Math.hypot(p.vi - (probe.k % N), p.vj - ((probe.k / N) | 0)));
+      if (d < bd) { bd = d; expectIdx = idx; }
+    }
+    expect(state.relocHouses[0]).toBe(expectIdx);
+    const screenIdx = sim.houses.findIndex((h) => !h.relocated);
+    const r2 = selectRelocHouse(-1, screenIdx);
+    expect(r2.ok).toBe(true);
+    expect(state.relocHouses[0]).toBe(screenIdx);
+    const cell = sim.houses[screenIdx].k;
+    const pr = placeRelocation(cell);
+    expect(pr.ok).toBe(true);
+    expect(state.brush).toBe('evacuate');
+    expect(state.relocStage).toBe('select');
+    expect(state.relocHouses.length).toBe(0);
+    sim.budget = 3;
+    const nextIdx = sim.houses.findIndex((h) => !h.relocated);
+    selectRelocHouse(-1, nextIdx);
+    placeRelocation(sim.houses[nextIdx].k);
+    expect(state.brush).toBe(null);
+    expect(state.relocStage).toBe('idle');
+    resetScene();
+  });
+
+  it('侵蚀热力初始非全白，冲淤正负区间正确且与场景纹理同源', () => {
+    const sim = createSimulation(scenarioById('zhejiang_hill'));
+    const v0 = fillLayerValues(sim, 8);
+    let mn = 1;
+    let mx = 0;
+    for (const x of v0) { if (x < mn) mn = x; if (x > mx) mx = x; }
+    expect(mx - mn).toBeGreaterThan(0.2);
+    expect(mn).toBeGreaterThanOrEqual(0.5);
+    expect(mx).toBeLessThanOrEqual(1);
+    const kUp = sim.houses[0].k;
+    const kDown = sim.houses[1].k;
+    sim.dyn.h0[kUp] = 100; sim.dyn.h[kUp] = 100.5;
+    sim.dyn.h0[kDown] = 100; sim.dyn.h[kDown] = 99.5;
+    const v1 = fillLayerValues(sim, 8);
+    expect(v1[kUp]).toBeGreaterThan(0.5);
+    expect(v1[kDown]).toBeLessThan(0.5);
+    const layers = read('src/scene/SceneLayers.js');
+    expect(layers).toMatch(/fillLayerValues\(sim, view\)/);
+    expect(layers).toMatch(/heatTick/);
   });
 });

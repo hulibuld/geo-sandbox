@@ -11,7 +11,7 @@ import {
   markLandformVisited,
 } from '../core/assessment.js';
 import { houseSummary } from '../core/relocation.js';
-import { placeRelocation } from './relocationActions.js';
+import { placeRelocation, selectRelocHouse } from './relocationActions.js';
 import { applySnapshot, readHashSnapshot } from '../core/snapshot.js';
 import { getLocale } from '../i18n/index.js';
 import { syncRainSound } from '../audio/rainSound.js';
@@ -28,6 +28,7 @@ let stroke = null;
 let hintTimer = 0;
 let lastBaselineKey = '';
 let erodeRaf = 0;
+let ratedShown = false;
 
 const state = {
   scenarioId: DEFAULT_SCENARIO_ID, mode: 'defense', theme: 'light', landformId: 'alpine',
@@ -63,6 +64,7 @@ export function keepAndRetry() {
 export function resetTransient() {
   loop.stop(); stopErosionAnim(); stopAllErosion(); resetLectureVe();
   stroke = null;
+  ratedShown = false;
   undoStack = [];
   Object.assign(state, {
     result: null, newBadges: [], relocStage: 'idle', relocHouses: [], relocPreview: null,
@@ -114,12 +116,17 @@ export function syncSim() {
       if (sim && baselineKey(sim) === bKey) { state.baseline = b; notify(); }
     });
   }
-  if (sim.done && !state.result) {
-    state.result = sim.lastResult;
-    state.newBadges = awardBadges(sim.lastResult, sim.budget, sim.scenario.budget, state.baseline);
-    state.badges = getBadges();
-    state.badgeCount = state.badges.length;
-  }
+  if (sim.done && !state.result) popResult();
+}
+
+// popResult：把本轮首次产出的结算结果推入复盘卡并判定勋章（提前评级与满程结算共用）。
+function popResult() {
+  if (!sim || !sim.lastResult || ratedShown) return;
+  ratedShown = true;
+  state.result = sim.lastResult;
+  state.newBadges = awardBadges(sim.lastResult, sim.budget, sim.scenario.budget, state.baseline);
+  state.badges = getBadges();
+  state.badgeCount = state.badges.length;
 }
 
 const loop = createSimLoop({
@@ -127,7 +134,8 @@ const loop = createSimLoop({
   stepSim: step,
   onTick: () => {
     syncSim();
-    if (sim.done) { state.result = sim.lastResult; syncRainSound(0); }
+    popResult();
+    if (sim.done) syncRainSound(0);
     notify();
   },
 });
@@ -202,22 +210,7 @@ export function paintCell(k) {
   if (!sim || sim.running || !state.brush) return null;
   if (state.brush === 'evacuate') {
     if (state.relocStage === 'pick') return placeRelocation(k);
-    const N = sim.grid.N;
-    const hi = k % N;
-    const hj = (k / N) | 0;
-    let best = -1;
-    let bd = 3.0;
-    sim.houses.forEach((h, idx) => {
-      if (h.relocated) return;
-      const d = Math.hypot(h.i - hi, h.j - hj);
-      if (d < bd) { bd = d; best = idx; }
-    });
-    if (best < 0) { setHint('hint.noHouse'); notify(); return { ok: false, reason: 'none' }; }
-    state.relocHouses = [best];
-    state.relocStage = 'pick';
-    setHint('hint.pickSite');
-    notify();
-    return { ok: true, count: 1 };
+    return selectRelocHouse(k);
   }
   if (state.brush === 'buildHouse') {
     const entry = { kind: 'sim', snap: snapshot(sim) };
@@ -247,7 +240,7 @@ export function paintCell(k) {
 }
 
 export function pushUndo(entry) { undoStack.push(entry); if (undoStack.length > MAX_UNDO) undoStack.shift(); }
-export { placeRelocation, relocateAll, setRelocPreview, cancelRelocate } from './relocationActions.js';
+export { placeRelocation, relocateAll, setRelocPreview, cancelRelocate, selectRelocHouse } from './relocationActions.js';
 
 export function undo() {
   if (!sim || sim.running || !undoStack.length) return;
@@ -276,6 +269,7 @@ export function toggleStorm() {
   }
   if (sim.done) state.newBadges = [];
   state.beforeShot = null;
+  if (sim.steps === 0 || sim.done) ratedShown = false;
   startStorm(sim);
   state.result = null;
   state.brush = null;

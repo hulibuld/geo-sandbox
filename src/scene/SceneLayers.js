@@ -2,8 +2,8 @@
 import { createTerrainMesh, heightToY } from './TerrainMesh.js';
 import { resizeOverlayTexture } from './terrainShader.js';
 import { layoutCells } from './houseLayout.js';
-import { slopeAspect, catchmentAcc, contourStepM } from '../core/geoAnalysis.js';
-import { weatherFields as simWeatherFields } from '../core/simulation.js';
+import { contourStepM } from '../core/geoAnalysis.js';
+import { fillLayerValues } from '../core/layerValues.js';
 import { getQualitySpec } from '../core/qualityConfig.js';
 
 export function createSceneLayers(scene, material) {
@@ -14,6 +14,7 @@ export function createSceneLayers(scene, material) {
   let lastView = -1;
   let lastVe = -1;
   let lastWeather = '';
+  let lastSteps = -1;
   let overlayBuf = null;
   let attrSig = '';
   let lastWire = -1;
@@ -67,48 +68,14 @@ export function createSceneLayers(scene, material) {
     const total = N * N;
     const tex = resizeOverlayTexture(material, N);
     if (!overlayBuf || overlayBuf.length !== total * 4) overlayBuf = new Uint8Array(total * 4);
-    const grid = sim.grid;
-    const wx = view === 6 || view === 7 ? simWeatherFields(sim) : null;
-    let minT = 0;
-    let maxT = 1;
-    let minP = 0;
-    let maxP = 1;
-    if (wx) {
-      minT = Infinity; maxT = -Infinity; minP = Infinity; maxP = -Infinity;
-      for (let k = 0; k < total; k++) {
-        const t = wx.temp[k];
-        const p = wx.precip[k];
-        if (t < minT) minT = t;
-        if (t > maxT) maxT = t;
-        if (p < minP) minP = p;
-        if (p > maxP) maxP = p;
-      }
-      if (maxT - minT < 1e-6) maxT = minT + 1;
-      if (maxP - minP < 1e-6) maxP = minP + 1;
-    }
-    const acc = view === 4 ? catchmentAcc(grid) : null;
-    let maxAcc = 1;
-    if (acc) for (let k = 0; k < total; k++) if (acc[k] > maxAcc) maxAcc = acc[k];
-    const logMax = Math.log1p(maxAcc);
-    const range = grid.max - grid.min || 1;
-    for (let j = 0; j < N; j++) {
-      for (let i = 0; i < N; i++) {
-        const k = j * N + i;
-        let v = 0;
-        if (view === 1) v = Math.min(1, (sim.physics.fos[k] || 0) / 3);
-        else if (view === 2) v = Math.min(1, grid.slopeDeg(i, j) / 60);
-        else if (view === 3) v = slopeAspect(grid, i, j).aspect / 360;
-        else if (view === 4) v = logMax > 0 ? Math.log1p(acc[k]) / logMax : 0;
-        else if (view === 5) v = (grid.data[k] - grid.min) / range;
-        else if (view === 6) v = (wx.temp[k] - minT) / (maxT - minT);
-        else if (view === 7) v = (wx.precip[k] - minP) / (maxP - minP);
-        else if (view === 8) v = 0.5 + Math.max(-0.5, Math.min(0.5, ((sim.erosion.shown[k] || 0) + (sim.sculptDelta[k] || 0)) / 16));
-        const o = k * 4;
-        overlayBuf[o] = Math.max(0, Math.min(255, Math.round(v * 255)));
-        overlayBuf[o + 1] = overlayBuf[o];
-        overlayBuf[o + 2] = overlayBuf[o];
-        overlayBuf[o + 3] = 255;
-      }
+    const vals = fillLayerValues(sim, view);
+    for (let k = 0; k < total; k++) {
+      const v = vals ? vals[k] : 0;
+      const o = k * 4;
+      overlayBuf[o] = Math.max(0, Math.min(255, Math.round(v * 255)));
+      overlayBuf[o + 1] = overlayBuf[o];
+      overlayBuf[o + 2] = overlayBuf[o];
+      overlayBuf[o + 3] = 255;
     }
     if (tex.image.data.length !== overlayBuf.length) tex.image.data = new Uint8Array(overlayBuf.length);
     tex.image.data.set(overlayBuf);
@@ -136,10 +103,12 @@ export function createSceneLayers(scene, material) {
     fillAttrs(sim, terrain);
     const view = state.viewMode | 0;
     const wxKey = `${sim.weather.t0}|${sim.rain}|${sim.weather.windDirDeg}`;
-    if (view !== lastView || geomChanged || (wxKey !== lastWeather && (view === 6 || view === 7))) {
+    const heatTick = view === 8 && (sim.running || sim.done) && sim.steps !== lastSteps;
+    if (view !== lastView || geomChanged || heatTick || (wxKey !== lastWeather && (view === 6 || view === 7))) {
       fillOverlay(sim, view);
       lastView = view;
       lastWeather = wxKey;
+      lastSteps = sim.steps;
     }
     lastVersion = sim.version;
     lastVe = sim.ve;
@@ -212,4 +181,26 @@ export function houseNear(sim, cell, maxCells = 2.4) {
     cause: h.damageCause || 'none', metric: h.damageMetric || 0,
     x: p.vx, y: p.vy,
   };
+}
+
+// houseAtScreen：把未搬迁民居的屋基与屋顶中点投影到屏幕，返回 36px 内最近的民居索引。
+export function houseAtScreen(sim, sx, sy, project, terrain, maxPx = 36) {
+  const grid = sim.grid;
+  const lay = layoutCells(grid, sim.houses.map((h) => h.k));
+  const out = { x: 0, y: 0, visible: false };
+  let best = -1;
+  let bd = maxPx;
+  for (let idx = 0; idx < sim.houses.length; idx++) {
+    const h = sim.houses[idx];
+    if (h.relocated) continue;
+    const p = lay[idx];
+    const y = terrain ? terrain.heightAtWorld(p.vx, p.vy) : heightToY(grid.data[p.vk], sim.datum, sim.ve);
+    for (const yy of [y, y + 0.045]) {
+      project(p.vx, yy, -p.vy, out);
+      if (!out.visible) continue;
+      const d = Math.hypot(out.x - sx, out.y - sy);
+      if (d <= bd) { bd = d; best = idx; }
+    }
+  }
+  return best;
 }
