@@ -59,6 +59,15 @@ export default function BottomDock() {
               {t(SCULPT_BRUSHES[b].key)}
             </button>
           ))}
+          <button
+            type="button"
+            class={`tool-btn${s.brush === 'buildHouse' ? ' is-on' : ''}`}
+            aria-pressed={s.brush === 'buildHouse'}
+            disabled={running}
+            onClick={() => store.setBrush('buildHouse')}
+          >
+            <Icon name="house" size={13} /> {t('brush.buildHouse')}
+          </button>
           <div class="seg-row">
             {SCULPT_RADII.map((r, i) => (
               <button

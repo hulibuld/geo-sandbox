@@ -2,6 +2,7 @@
 import { Mesh, RingGeometry, MeshBasicMaterial, Color, DoubleSide } from 'three';
 import { treeCanopyRadius, BRUSHES } from '../core/intervention.js';
 import { sculptRadius, isSculptBrush } from '../core/sculpt.js';
+import { evaluateRelocationSite } from '../core/relocation.js';
 
 const COLORS = {
   forest: new Color(0x63d471),
@@ -53,8 +54,13 @@ export function createBrushPreview() {
     mesh.visible = true;
   }
 
-  // setCell：常规工程/捏山笔刷悬停光圈。
+  // setCell：常规工程/捏山笔刷悬停光圈；建民居复用搬迁选址的三色安全预评估环。
   function setCell(sim, k, brush, timeSec, normalArr, tier, terrain) {
+    if (sim && k != null && k >= 0 && brush === 'buildHouse') {
+      const N = sim.grid.N;
+      setSite(sim, evaluateRelocationSite(sim, k % N, (k / N) | 0), timeSec, terrain);
+      return;
+    }
     if (!sim || k == null || k < 0 || !COLORS[brush]) {
       mesh.visible = false;
       return;

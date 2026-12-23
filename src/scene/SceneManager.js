@@ -41,8 +41,7 @@ export function createSceneManager(canvas) {
   const hemi = new HemisphereLight(0xffffff, 0xb8ae98, 0.9);
   scene.add(hemi);
   const sun = new DirectionalLight(0xfff2d8, 1.55);
-  sun.position.set(2.4, 4.8, 2.0);
-  sun.castShadow = true;
+  sun.position.set(2.4, 4.8, 2.0); sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.left = -1.7; sun.shadow.camera.right = 1.7; sun.shadow.camera.top = 1.7; sun.shadow.camera.bottom = -1.7;
   sun.shadow.camera.near = 0.5; sun.shadow.camera.far = 14; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.018;
@@ -184,6 +183,7 @@ export function createSceneManager(canvas) {
       else store.paintCell(cell.k);
       return;
     }
+    if (state.brush === 'buildHouse') { store.paintCell(cell.k); return; }
     store.beginStroke();
     lastPaintK = -1;
     drag = { kind: 'brush' };

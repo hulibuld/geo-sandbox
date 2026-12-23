@@ -8,8 +8,8 @@ export const RELOCATE_COST = BRUSHES.evacuate.cost;
 export const SITE_SAFE_DEG = 25;
 export const SITE_DANGER_DEG = 32;
 
-export function createHouses(grid, spec) {
-  const picked = placeVillage(grid, spec);
+export function createHouses(grid, spec, waterLevel = null) {
+  const picked = placeVillage(grid, spec, waterLevel);
   return picked.map((p, idx) => ({
     id: idx + 1,
     origI: p.i, origJ: p.j,
@@ -35,9 +35,12 @@ export function snapshotHouses(houses) {
 }
 
 export function restoreHouses(houses, snap) {
-  for (let idx = 0; idx < houses.length; idx++) {
+  if (snap.length < houses.length) houses.length = snap.length;
+  for (let idx = 0; idx < snap.length; idx++) {
     const s = snap[idx];
-    if (s) Object.assign(houses[idx], s);
+    if (!s) continue;
+    if (idx < houses.length) Object.assign(houses[idx], s);
+    else houses.push({ ...s });
   }
 }
 

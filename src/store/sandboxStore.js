@@ -15,8 +15,9 @@ import { placeRelocation } from './relocationActions.js';
 import { applySnapshot, readHashSnapshot } from '../core/snapshot.js';
 import { getLocale } from '../i18n/index.js';
 import { syncRainSound } from '../audio/rainSound.js';
-import { initTheme, createSimLoop } from './geoActions.js';
+import { initTheme, createSimLoop, resetLectureVe } from './geoActions.js';
 import { stopAllErosion } from './erosionActions.js';
+import { addHouse } from '../core/houseEdit.js';
 
 const listeners = new Set();
 const MAX_UNDO = 20;
@@ -57,16 +58,15 @@ export function keepAndRetry() {
   resetTransient();
   refresh(sim);
   Object.assign(state, { result: null, newBadges: [], brush: null });
-  syncSim();
-  notify();
+  syncSim(); notify();
 }
 export function resetTransient() {
-  loop.stop(); stopErosionAnim(); stopAllErosion();
+  loop.stop(); stopErosionAnim(); stopAllErosion(); resetLectureVe();
   stroke = null;
   undoStack = [];
   Object.assign(state, {
     result: null, newBadges: [], relocStage: 'idle', relocHouses: [], relocPreview: null,
-    eroding: false, beforeShot: null, afterShot: null,
+    eroding: false, beforeShot: null, afterShot: null, lectureOpen: false, lectureStep: 0,
   });
   setHint(null);
   syncRainSound(0);
@@ -142,8 +142,7 @@ export function initStore() {
     state.scenarioId = sim.scenario.id; state.mode = sim.scenario.free ? 'lab' : 'defense';
     if (hashSnap.a) state.profile = { a: hashSnap.a, b: hashSnap.b || state.profile.b };
   }
-  markLandformVisited(sim.landformId);
-  syncSim();
+  markLandformVisited(sim.landformId); syncSim();
   return state;
 }
 
@@ -154,8 +153,7 @@ export function selectScenario(id) {
   Object.assign(state, { brush: null, viewMode: 0, hoverHouse: null, measureA: null, measureB: null, borehole: null });
   flyHome();
   lastBaselineKey = '';
-  syncSim();
-  notify();
+  syncSim(); notify();
 }
 
 export function setRain(r) {
@@ -221,6 +219,13 @@ export function paintCell(k) {
     notify();
     return { ok: true, count: 1 };
   }
+  if (state.brush === 'buildHouse') {
+    const entry = { kind: 'sim', snap: snapshot(sim) };
+    const res = addHouse(sim, k % sim.grid.N, (k / sim.grid.N) | 0);
+    if (res.ok) pushUndo(entry); else if (res.reason === 'limit') setHint('hint.houseLimit');
+    syncSim(); notify();
+    return res;
+  }
   const sculpt = isSculptBrush(state.brush);
   const entry = stroke ? null : sculpt
     ? { kind: 'sculpt', delta: sim.sculptDelta.slice(), erosion: sim.erosion.shown.slice() }
@@ -256,10 +261,8 @@ export function undo() {
     }
     rebuildSculptGrid(sim);
   } else restore(sim, e.snap);
-  setHint(null);
-  state.result = null;
-  syncSim();
-  notify();
+  setHint(null); state.result = null;
+  syncSim(); notify();
 }
 
 export function toggleStorm() {
@@ -279,8 +282,7 @@ export function toggleStorm() {
   state.relocStage = 'idle';
   setHint(null);
   syncRainSound(state.muted ? 0 : sim.rain);
-  syncSim();
-  notify();
+  syncSim(); notify();
   loop.start();
 }
 

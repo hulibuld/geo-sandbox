@@ -256,6 +256,11 @@ export function createRiverOverlay(scene) {
 
   function update(sim, state, dt, timeSec, terrain, q) {
     material.uniforms.uTime.value = timeSec;
+    if (sim.landformId === 'dune') {
+      if (sig !== 'dune') { sig = 'dune'; clearMeshes(); cachedPaths = []; }
+      group.visible = false;
+      return;
+    }
     const depth = erosionDepthOf(sim);
     const surge = riverSurge({ running: !!sim.running, erodingPlay: !!state.erodingPlay, erosionDepth: depth });
     const storm = sim.running ? 1 : 0;

@@ -122,7 +122,7 @@ export function createSoftScene(canvas) {
     if (state.measureMode && cell) { act.measurePick(cell.i, cell.j); return; }
     if (state.boreholePick && cell) { act.setBorehole(cell.i, cell.j); return; }
     if (state.brush && !sim.running && cell) {
-      if (state.brush === 'evacuate') {
+      if (state.brush === 'evacuate' || state.brush === 'buildHouse') {
         if (state.relocStage === 'pick') store.placeRelocation(cell.k);
         else store.paintCell(cell.k);
         return;

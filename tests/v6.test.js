@@ -3,11 +3,15 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Group, MeshBasicMaterial } from 'three';
+import { Group, MeshBasicMaterial, Scene } from 'three';
 import { QUALITY_PRESETS, getQualitySpec } from '../src/core/qualityConfig.js';
 import { computeSkyState, bodyDirection, formatClock } from '../src/scene/skyPhysics.js';
-import { DEFAULT_SCENARIO_ID, scenarioById } from '../src/core/scenarios.js';
-import { createSimulation, runErosionStep } from '../src/core/simulation.js';
+import { DEFAULT_SCENARIO_ID, scenarioById, buildScenarioGrid } from '../src/core/scenarios.js';
+import { createSimulation, runErosionStep, switchLandform } from '../src/core/simulation.js';
+import { addHouse, canBuildHouse } from '../src/core/houseEdit.js';
+import { createDebrisFlowMesh } from '../src/scene/DebrisFlowMesh.js';
+import { createRiverOverlay } from '../src/scene/RiverOverlay.js';
+import { startLecture, exitLecture } from '../src/store/geoActions.js';
 import { slopeTickSegments, contourStepM } from '../src/core/geoAnalysis.js';
 import { buildChiefDiagnosis } from '../src/core/assessment.js';
 import { windErosionStep } from '../src/core/windErosion.js';
@@ -28,6 +32,7 @@ import zhTW from '../src/i18n/zh-TW.js';
 import en from '../src/i18n/en.js';
 import {
   initStore, getSim, getState, resetTransient, toggleStorm, undo, resetScene, pushUndo, selectScenario,
+  setBrush, paintCell,
 } from '../src/store/sandboxStore.js';
 import { exportHtml } from '../src/store/exportActions.js';
 import { buildSnapshot, applySnapshot } from '../src/core/snapshot.js';
@@ -736,5 +741,157 @@ describe('V6.5.1 终版封板深度修复验收', () => {
     const perf = read('src/ui/PerfAlertModal.jsx');
     expect(perf).toMatch(/t\('perf\.title', \{ fps: s\.liveFps \|\| 0 \}\)/);
     expect(perf).not.toMatch(/aria-label=\{t\('perf\.title'\)\}/);
+  });
+});
+
+describe('V6.6 地貌水体、自由建房与双向动效封板验收', () => {
+  it('海岸补全海平面并放大山高谷深，水面改读 built.waterLevel 且 2.0×2.0', () => {
+    const free = scenarioById('free_sandbox');
+    const b = buildScenarioGrid(free, 'coast');
+    expect(b.built.waterLevel).toBe(0);
+    expect(b.grid.max).toBeGreaterThan(150);
+    expect(b.grid.min).toBeLessThan(-80);
+    expect(buildScenarioGrid(free, 'plain').built.waterLevel).not.toBeNull();
+    const ws = read('src/scene/WaterSurface.js');
+    expect(ws).toMatch(/sim\.built \? sim\.built\.waterLevel/);
+    expect(ws).not.toMatch(/sim\.grid\.waterLevel/);
+    expect(ws).toMatch(/PlaneGeometry\(2\.0, 2\.0\)/);
+    expect(ws).not.toMatch(/new Color\(storm/);
+  });
+
+  it('西南峡谷 8 户；沙丘 0 户、无自然树且隐藏常年河；海岸水下不长树', () => {
+    expect(createSimulation(scenarioById('southwest_canyon')).houses.length).toBe(8);
+    const free = scenarioById('free_sandbox');
+    const dune = createSimulation(free, { landformId: 'dune', duneKind: 'barchan' });
+    expect(dune.houses.length).toBe(0);
+    const sim2 = createSimulation(free);
+    switchLandform(sim2, 'dune');
+    expect(sim2.houses.length).toBe(0);
+    const coarse = buildTreeGeometries(0);
+    const mat = new MeshBasicMaterial();
+    const amb = createAmbientTrees(new Group(), mat, mat, coarse);
+    amb.update(dune, () => 0, null, dune.grid.N);
+    for (const m of amb.meshes) expect(m.count).toBe(0);
+    const coast = createSimulation(free, { landformId: 'coast' });
+    const amb2 = createAmbientTrees(new Group(), mat, mat, coarse);
+    amb2.update(coast, () => 0, null, coast.grid.N);
+    let total = 0;
+    const N = coast.grid.N;
+    for (const m of amb2.meshes) {
+      total += m.count;
+      for (let i = 0; i < m.count; i++) {
+        const e = m.instanceMatrix.array.slice(i * 16, i * 16 + 16);
+        const ci = Math.round(((e[12] + 1) / 2) * (N - 1));
+        const cj = Math.round(((-e[14] + 1) / 2) * (N - 1));
+        expect(coast.grid.data[cj * N + ci]).toBeGreaterThan(coast.built.waterLevel + 2);
+      }
+    }
+    expect(total).toBeGreaterThan(0);
+    const scene = new Group();
+    const river = createRiverOverlay(scene);
+    river.update(dune, { showRiver: true }, 0.016, 1, null, {});
+    expect(scene.children[0].visible).toBe(false);
+    river.dispose();
+  });
+
+  it('自由沙盘建民居：可增户、28 户上限、拒绝水下且可撤销', () => {
+    const free = scenarioById('free_sandbox');
+    const sim = createSimulation(free);
+    const N = sim.grid.N;
+    const before = sim.houses.length;
+    let placed = null;
+    for (let j = 8; j < N - 8 && !placed; j++) {
+      for (let i = 8; i < N - 8 && !placed; i++) {
+        const r = canBuildHouse(sim, i, j);
+        if (r.ok) placed = r;
+      }
+    }
+    expect(placed).toBeTruthy();
+    expect(addHouse(sim, placed.i, placed.j).ok).toBe(true);
+    expect(sim.houses.length).toBe(before + 1);
+    while (sim.houses.length < 28) sim.houses.push({ ...sim.houses[0], id: 100 + sim.houses.length });
+    expect(canBuildHouse(sim, placed.i + 1, placed.j).reason).toBe('limit');
+    const coast = createSimulation(free, { landformId: 'coast' });
+    let wet = -1;
+    for (let k = 0; k < coast.grid.data.length; k++) if (coast.grid.data[k] <= coast.built.waterLevel) { wet = k; break; }
+    expect(wet).toBeGreaterThanOrEqual(0);
+    expect(addHouse(coast, wet % coast.grid.N, (wet / coast.grid.N) | 0).reason).toBe('water');
+    initStore();
+    selectScenario('free_sandbox');
+    const s = getSim();
+    setBrush('buildHouse');
+    expect(getState().brush).toBe('buildHouse');
+    const n0 = s.houses.length;
+    let cell = null;
+    for (let j = 8; j < s.grid.N - 8 && !cell; j++) {
+      for (let i = 8; i < s.grid.N - 8 && !cell; i++) {
+        const r = canBuildHouse(s, i, j);
+        if (r.ok) cell = r;
+      }
+    }
+    paintCell(cell.k);
+    expect(s.houses.length).toBe(n0 + 1);
+    undo();
+    expect(s.houses.length).toBe(n0);
+    setBrush(null);
+  });
+
+  it('泥石流暂停或结束后巨砾停转且不再发射泥沫', () => {
+    const scene = new Scene();
+    const df = createDebrisFlowMesh(scene);
+    const group = scene.children[0];
+    const boulders = group.children.find((c) => c.isInstancedMesh);
+    const splash = group.children.find((c) => c.isPoints);
+    const N = 16;
+    const cells = [];
+    for (let s = 0; s < 12; s++) cells.push(s);
+    const flow = { N, h: new Float32Array(N * N).fill(0.2), h0: new Float32Array(N * N), paths: [{ cells, front: 11 }] };
+    const grid = { toWorld: (i, j) => [-0.8 + i * 0.1, -0.8 + j * 0.1] };
+    const sim = { flow, grid, version: 1, steps: 1, running: false, rain: 80 };
+    const q = { debrisSegments: 80, bouldersPerPath: 4 };
+    const alive = () => {
+      const arr = splash.geometry.attributes.position.array;
+      let n = 0;
+      for (let i = 0; i < arr.length / 3; i++) if (arr[i * 3 + 1] > -900) n++;
+      return n;
+    };
+    df.update(sim, {}, 0.5, 1, null, q);
+    expect(boulders.count).toBeGreaterThan(0);
+    const snap = Array.from(boulders.instanceMatrix.array.slice(0, boulders.count * 16));
+    df.update(sim, {}, 0.5, 1.5, null, q);
+    expect(Array.from(boulders.instanceMatrix.array.slice(0, boulders.count * 16))).toEqual(snap);
+    expect(alive()).toBe(0);
+    sim.running = true;
+    df.update(sim, {}, 0.016, 2, null, q);
+    expect(alive()).toBeGreaterThan(0);
+    expect(Array.from(boulders.instanceMatrix.array.slice(0, boulders.count * 16))).not.toEqual(snap);
+    df.dispose();
+  });
+
+  it('右侧滑出侧栏常驻 DOM 并以 is-open 双向 ease-in-out 过渡', () => {
+    const fw = read('src/ui/FloatingWindow.jsx');
+    expect(fw).toMatch(/is-open/);
+    expect(fw).toMatch(/aria-hidden=\{open \? 'false' : 'true'\}/);
+    expect(fw).not.toMatch(/return null/);
+    const css = read('src/styles/windows.css');
+    expect(css).toMatch(/\.side-panel\.is-open/);
+    expect(css).toMatch(/transition: transform 260ms ease-in-out, opacity 220ms ease-in-out, right 260ms ease-in-out, visibility 260ms/);
+    const layout = read('src/styles/layout.css');
+    expect(layout).toMatch(/max-width 260ms ease-in-out/);
+    expect(layout).not.toMatch(/cubic-bezier\(0\.22, 1, 0\.36, 1\)/);
+  });
+
+  it('教学导览经 resetTransient 关闭后不残留 lectureVe', () => {
+    initStore();
+    resetScene();
+    const sim = getSim();
+    startLecture();
+    expect(getState().lectureOpen).toBe(true);
+    sim.ve = 0.35;
+    resetTransient();
+    expect(getState().lectureOpen).toBe(false);
+    exitLecture();
+    expect(sim.ve).toBe(0.35);
+    resetScene();
   });
 });

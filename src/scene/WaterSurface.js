@@ -31,8 +31,13 @@ function makeNormalTexture(size) {
   return tex;
 }
 
+const WATER_CLEAR = new Color('#1f6a94');
+const WATER_STORM = new Color('#3a5f6e');
+const COAST_CLEAR = new Color('#0c3f66');
+const COAST_STORM = new Color('#244a5c');
+
 export function createWaterSurface(scene) {
-  const geo = new PlaneGeometry(3.6, 3.6);
+  const geo = new PlaneGeometry(2.0, 2.0);
   geo.rotateX(-Math.PI / 2);
   const normals = makeNormalTexture(256);
   const sunDir = new Vector3(0.4, 0.8, 0.3).normalize();
@@ -41,15 +46,22 @@ export function createWaterSurface(scene) {
     sunDirection: sunDir, sunColor: 0xfff4dc, waterColor: 0x1f6a94,
     distortionScale: 1.4, fog: true,
   });
+  // 深海蓝青：压低漫射与天空反射占比并保留高光，避免海面被亮天空洗成灰白。
+  const wmat = water.material;
+  wmat.fragmentShader = wmat.fragmentShader.replace(
+    '( sunColor * diffuseLight * 0.3 + scatter ) * getShadowMask(), ( vec3( 0.1 ) + reflectionSample * 0.9 + reflectionSample * specularLight )',
+    '( sunColor * diffuseLight * 0.08 + scatter * 1.8 ) * getShadowMask(), ( waterColor + reflectionSample * 0.09 + reflectionSample * specularLight * 0.7 )',
+  );
   water.visible = false;
   scene.add(water);
 
   function update(dt, sim, state, terrain, q) {
-    const show = sim && sim.grid && sim.grid.waterLevel != null
-      && (sim.landformId === 'coast' || sim.landformId === 'plain');
+    const level = sim && sim.built ? sim.built.waterLevel : null;
+    const show = level != null && (sim.landformId === 'coast' || sim.landformId === 'plain');
     water.visible = !!show;
     if (!show) return;
-    const y = heightToY(sim.grid.waterLevel, sim.datum, sim.ve);
+    const coast = sim.landformId === 'coast';
+    const y = heightToY(level, sim.datum, sim.ve);
     water.position.set(0, y, 0);
     const u = water.material.uniforms;
     u.time.value += dt * 0.55;
@@ -58,9 +70,10 @@ export function createWaterSurface(scene) {
       sunDir.set(sky.lightDir[0], sky.lightDir[1], sky.lightDir[2]);
       u.sunDirection.value.copy(sunDir);
     }
-    const storm = sim.running ? 1 : 0;
+    if (u.distortionScale) u.distortionScale.value = coast ? 1.9 : 1.4;
+    const storm = sim.running;
     const wc = u.waterColor ? u.waterColor.value : null;
-    if (wc) wc.copy(new Color(storm ? '#3a5f6e' : '#1f6a94'));
+    if (wc) wc.copy(coast ? (storm ? COAST_STORM : COAST_CLEAR) : (storm ? WATER_STORM : WATER_CLEAR));
   }
 
   function dispose() {

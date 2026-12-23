@@ -69,7 +69,7 @@ export default function InspectorWindow() {
           <input type="checkbox" checked={!!s.showFps} onChange={(e) => setShowFps(e.target.checked)} />
           {t('inspector.showFps')}
         </label>
-        <Slider label={t('geo.ve', { n: '' })} value={s.ve.toFixed(2)} min={0.5} max={5} step={0.05} unit="×" onChange={(v) => setVE(v)} />
+        <Slider label={t('geo.ve', { n: '' })} value={s.ve.toFixed(2)} min={0.5} max={6} step={0.05} unit="×" onChange={(v) => setVE(v)} />
       </section>
       <section>
         <h4>{t('erosion.title')}</h4>

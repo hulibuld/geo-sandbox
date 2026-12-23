@@ -1,5 +1,5 @@
 // src/core/scenarios.js —— 剧本、14 地貌（7 大地貌 + 7 部位预设）、3 沙丘子型与差异化 VE。
-import { makeGrid } from './physics/core.js';
+import { makeGrid, touchGrid } from './physics/core.js';
 import { buildTerrain, PART_PRESETS as RAW_PARTS, DUNE_KINDS as RAW_DUNES, volcanoLayout } from './physics/terrain.core.js';
 import { buildHill } from './hillTerrain.js';
 
@@ -15,7 +15,7 @@ export const SCENARIOS = [
   },
   {
     id: 'southwest_canyon', i18nKey: 'scenario.southwest', landformId: 'alpine', seed: 202602,
-    defaultRain: 90, stormDurationSec: 25, budget: 120, village: { count: 14, zone: 'fan' },
+    defaultRain: 90, stormDurationSec: 25, budget: 120, village: { count: 8, zone: 'fan' },
     goalDamageMaxPct: 15, debris: true, conclusionKey: 'result.conclusion.southwest',
   },
   {
@@ -29,11 +29,11 @@ export const SCENARIOS = [
 export const LANDFORM_DEFAULTS = {
   alpine: { seed: 202602, defaultVE: 1.45 },
   karst: { seed: 202604, defaultVE: 1.8 },
-  volcano: { seed: 202606, defaultVE: 1.6 },
-  coast: { seed: 41, defaultVE: 2.0 },
+  volcano: { seed: 202606, defaultVE: 1.0 },
+  coast: { seed: 41, defaultVE: 3.4 },
   plain: { seed: 53, defaultVE: 2.8 },
   terrace: { seed: 202601, defaultVE: 3.2 },
-  dune: { seed: 71, defaultVE: 2.2 },
+  dune: { seed: 71, defaultVE: 4.8 },
 };
 
 // 7 个高中地理部位判读预设（默认 VE 1.6–2.2）。
@@ -111,19 +111,35 @@ export function buildScenarioGrid(scenario, landformId, seedOverride, opts = {})
   if (id === 'hill') return buildHill(seed);
   if (id === 'volcano') seed = resolveSafeVolcanoSeed(seed, opts.forbidSidePeak !== false);
   const t = buildTerrain(id, { seed, duneKind: opts.duneKind, windDeg: opts.windDeg });
-  const grid = makeGrid({ heightAt: t.heightAt, N: t.N, smooth: t.smooth });
+  let grid = makeGrid({ heightAt: t.heightAt, N: t.N, smooth: t.smooth });
+  let waterLevel = t.waterLevel;
+  if (id === 'coast') {
+    // 海岸地貌：冻结内核不返回水位（以海平面 0 m 为海陆分界），在此补全海平面并放大峡湾山海落差。
+    waterLevel = grid.min < 0 && grid.max > 0 ? 0 : grid.min + 0.22 * (grid.max - grid.min);
+    const wl = waterLevel;
+    for (let k = 0; k < grid.data.length; k++) {
+      const d = grid.data[k] - wl;
+      grid.data[k] = wl + (d >= 0 ? d * 1.95 : d * 1.5);
+    }
+    grid = touchGrid(grid);
+  }
   return {
     grid, landformId: id, seed,
     built: {
-      N: t.N, smooth: t.smooth, waterLevel: t.waterLevel, anchors: t.anchors || [],
+      N: t.N, smooth: t.smooth, waterLevel, anchors: t.anchors || [],
       classify: t.classify || null, metersPerUnit: t.metersPerUnit || grid.metersPerUnit,
       datumM: t.datumM || 0, kmStepM: t.kmStepM || 1000, ripple: t.ripple || null,
     },
   };
 }
 
+// villageWaterLevel：只有带可见水面的海岸与平原在村落选址时避让水位；其他地貌保持原规则。
+export function villageWaterLevel(landformId, built) {
+  return (landformId === 'coast' || landformId === 'plain') && built ? built.waterLevel : null;
+}
+
 // placeVillage：确定性选址。footslope = 低处缓坡且邻近陡坡；fan = 最低处缓坡（沟口冲积扇）。
-export function placeVillage(grid, spec) {
+export function placeVillage(grid, spec, waterLevel = null) {
   const N = grid.N;
   const total = N * N;
   const slopes = new Float32Array(total);
@@ -133,12 +149,17 @@ export function placeVillage(grid, spec) {
   const fan = spec.zone === 'fan';
   const seedLimit = fan ? 15 : 18;
   const bfsLimit = fan ? 15 : 22;
-  const lowMax = grid.min + (fan ? 10 : 0.28 * (grid.max - grid.min));
+  const wet = waterLevel != null;
+  const wetPad = wet ? Math.min(8, 0.25 * (grid.max - waterLevel)) : 0;
+  const dry = (k) => !wet || grid.data[k] > waterLevel + wetPad;
+  const lowMax = wet
+    ? waterLevel + wetPad + 0.28 * (grid.max - waterLevel - wetPad)
+    : grid.min + (fan ? 10 : 0.28 * (grid.max - grid.min));
   const cands = [];
   for (let j = 2; j < N - 2; j++) {
     for (let i = 2; i < N - 2; i++) {
       const k = j * N + i;
-      if (slopes[k] > seedLimit || grid.data[k] > lowMax) continue;
+      if (!dry(k) || slopes[k] > seedLimit || grid.data[k] > lowMax) continue;
       if (!fan) {
         let steepN = 0;
         for (let dj = -2; dj <= 2; dj++) {
@@ -158,7 +179,7 @@ export function placeVillage(grid, spec) {
     for (let j = 2; j < N - 2; j++) {
       for (let i = 2; i < N - 2; i++) {
         const k = j * N + i;
-        if (slopes[k] < 28) cands.push(k);
+        if (slopes[k] < 28 && dry(k)) cands.push(k);
       }
     }
     cands.sort((a, b) => grid.data[a] - grid.data[b] || a - b);
@@ -193,7 +214,7 @@ export function placeVillage(grid, spec) {
     for (let j = 1; j < N - 1 && picked.length < spec.count; j++) {
       for (let i = 1; i < N - 1 && picked.length < spec.count; i++) {
         const k = j * N + i;
-        if (used.has(k) || slopes[k] >= bfsLimit) continue;
+        if (used.has(k) || slopes[k] >= bfsLimit || !dry(k)) continue;
         used.add(k);
         picked.push(k);
       }

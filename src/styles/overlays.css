@@ -117,7 +117,7 @@
   position: absolute; top: calc(100% + 5px); right: 0; z-index: 45; min-width: 200px;
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
   box-shadow: var(--shadow); display: flex; flex-direction: column; padding: 3px;
-  animation: pop-in var(--t-fast) var(--ease);
+  animation: pop-in 260ms ease-in-out;
 }
 .export-menu button {
   text-align: left; padding: 5px 9px; border: none; background: transparent; cursor: pointer;

@@ -64,8 +64,15 @@ export function applySnapshot(sim, snap) {
   for (const k of snap.walls || []) paintCell(int, 'wall', k);
   const N = sim.grid.N;
   (snap.houses || []).forEach((hs, idx) => {
-    const h = sim.houses[idx];
-    if (!h) return;
+    let h = sim.houses[idx];
+    if (!h) {
+      h = {
+        id: idx + 1, origI: hs.i | 0, origJ: hs.j | 0, i: hs.i | 0, j: hs.j | 0, k: 0, x: 0, y: 0,
+        relocated: false, evacuated: false, damaged: false, damageCause: 'none',
+        damageMetric: 0, deposit: 0, peakWaterDepth: 0, minFos: Infinity,
+      };
+      sim.houses.push(h);
+    }
     const i = Math.max(0, Math.min(N - 1, hs.i | 0));
     const j = Math.max(0, Math.min(N - 1, hs.j | 0));
     h.i = i;
@@ -77,6 +84,7 @@ export function applySnapshot(sim, snap) {
     h.relocated = !!hs.relocated;
     h.evacuated = !!hs.relocated;
   });
+  if (snap.houses && snap.houses.length < sim.houses.length) sim.houses.length = snap.houses.length;
   sim.budget = snap.budget == null ? sim.scenario.budget : snap.budget;
   refresh(sim);
   return true;

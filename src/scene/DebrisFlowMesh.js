@@ -280,7 +280,7 @@ export function createDebrisFlowMesh(scene) {
     const count = Math.min(36, cacheBoulders.length);
     for (let i = 0; i < count; i++) {
       const b = cacheBoulders[i];
-      bRoll[i] += dt * 2.4;
+      if (sim.running) bRoll[i] += dt * 2.4;
       axisVec.set(b.ax, 0, b.az).normalize();
       dummy.position.set(b.x, b.y, b.z);
       dummy.quaternion.setFromAxisAngle(axisVec, bRoll[i]);
@@ -290,9 +290,11 @@ export function createDebrisFlowMesh(scene) {
     }
     boulders.count = count;
     boulders.instanceMatrix.needsUpdate = true;
-    for (const f of cacheFronts) {
-      spawnSplash(f.x, f.y, f.z, f.tx, f.tz);
-      spawnSplash(f.x, f.y, f.z, f.tx, f.tz);
+    if (sim.running) {
+      for (const f of cacheFronts) {
+        spawnSplash(f.x, f.y, f.z, f.tx, f.tz);
+        spawnSplash(f.x, f.y, f.z, f.tx, f.tz);
+      }
     }
     updateSplash(dt);
   }

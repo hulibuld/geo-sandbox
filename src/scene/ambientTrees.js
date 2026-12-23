@@ -38,13 +38,16 @@ export function createAmbientTrees(group, leafMat, trunkMat, treeGeos) {
   }
 
   function update(sim, cellY, terrain, N) {
-    const key = `${sim.baseVeg}|${sim.version}|${sim.ve}|${N}`;
+    const wl = sim.built && sim.built.waterLevel != null ? sim.built.waterLevel : null;
+    const key = `${sim.baseVeg}|${sim.version}|${sim.ve}|${N}|${sim.landformId}|${wl == null ? '' : wl}`;
     if (key === sig) return;
     sig = key;
     let bi = 0;
     let ci = 0;
     const houses = layoutCells(sim.grid, sim.houses.map((h) => h.k));
-    const target = Math.min(MAX_AMBIENT, Math.round((sim.baseVeg || 0) * MAX_AMBIENT * 0.28));
+    const target = sim.landformId === 'dune'
+      ? 0
+      : Math.min(MAX_AMBIENT, Math.round((sim.baseVeg || 0) * MAX_AMBIENT * 0.28));
     for (let n = 0; n < target; n++) {
       const hx = hash01(n * 3 + 11);
       const hz = hash01(n * 3 + 29);
@@ -53,6 +56,7 @@ export function createAmbientTrees(group, leafMat, trunkMat, treeGeos) {
       const ci0 = Math.max(0, Math.min(N - 1, Math.round(((wx + 1) / 2) * (N - 1))));
       const cj = Math.max(0, Math.min(N - 1, Math.round(((wy + 1) / 2) * (N - 1))));
       if (sim.int.treeCenter[cj * N + ci0]) continue;
+      if (wl != null && sim.grid.data[cj * N + ci0] <= wl + 2) continue;
       let nearHouse = false;
       for (const hp of houses) {
         if (Math.hypot(wx - hp.vx, wy - hp.vy) < 0.13) { nearHouse = true; break; }

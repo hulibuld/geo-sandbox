@@ -3,7 +3,7 @@ import { soilPhiDeg } from './physics/fos.core.js';
 import { stepDynamics, dynamicsStats } from './physics/fos.dynamics.js';
 import { flowStats } from './physics/debris.core.js';
 import { computeFields } from './physics/weather.core.js';
-import { buildScenarioGrid, defaultVEFor } from './scenarios.js';
+import { buildScenarioGrid, defaultVEFor, villageWaterLevel } from './scenarios.js';
 import { createSculpt, createErosion, applySculpt, sculptRadius, sculptGrid, erosionStep, erosionApproach } from './sculpt.js';
 import { createHouses, snapshotHouses, restoreHouses } from './relocation.js';
 import {
@@ -41,7 +41,7 @@ export function createSimulation(scenario, opts = {}) {
     grid, baseGrid: grid, sculptDelta: createSculpt(grid.N), erosion: createErosion(grid.N),
     datum: grid.min, int: createIntervention(grid.N), workGrid: null, physics: null, dyn: null,
     flow: null, flowInfo: null, wallDown: null, prevH: new Float32Array(grid.N * grid.N),
-    houses: createHouses(grid, scenario.village),
+    houses: landformId === 'dune' ? [] : createHouses(grid, scenario.village, villageWaterLevel(landformId, built.built)),
     rain: scenario.defaultRain, budget: scenario.budget,
     running: false, done: false, steps: 0,
     totalSteps: Math.round(scenario.stormDurationSec * TICKS_PER_SEC),
@@ -90,7 +90,7 @@ export function resetSim(sim) {
   sim.datum = sim.baseGrid.min;
   sim.ve = defaultVEFor(sim.landformId);
   sim.int = createIntervention(sim.grid.N);
-  sim.houses = createHouses(sim.grid, sim.scenario.village);
+  sim.houses = sim.landformId === 'dune' ? [] : createHouses(sim.grid, sim.scenario.village, villageWaterLevel(sim.landformId, sim.built));
   sim.budget = sim.scenario.budget;
   sim.rain = sim.scenario.defaultRain;
   refresh(sim);
@@ -115,7 +115,7 @@ export function switchLandform(sim, landformId, seedOverride, opts = {}) {
   if (!same || opts.resetVE) sim.ve = defaultVEFor(landformId);
   sim.int = createIntervention(built.grid.N);
   sim.prevH = new Float32Array(built.grid.N * built.grid.N);
-  sim.houses = createHouses(built.grid, sim.scenario.village);
+  sim.houses = built.landformId === 'dune' ? [] : createHouses(built.grid, sim.scenario.village, villageWaterLevel(built.landformId, built.built));
   sim.budget = sim.scenario.budget;
   sim.diagCache = null;
   sim.diagKey = '';

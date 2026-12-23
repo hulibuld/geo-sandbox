@@ -249,6 +249,7 @@ export function toggleAutoOrbit() {
 }
 
 let lectureVe = null;
+export function resetLectureVe() { lectureVe = null; }
 export function startLecture() {
   const st = getState();
   const sim = getSim();
@@ -266,9 +267,10 @@ export function setLectureStep(n) {
 }
 export function exitLecture() {
   const st = getState();
+  const wasOpen = !!st.lectureOpen;
   st.lectureOpen = false;
   const sim = getSim();
-  if (sim && lectureVe != null) {
+  if (wasOpen && sim && lectureVe != null) {
     simSetVE(sim, lectureVe);
     syncSim();
   }
