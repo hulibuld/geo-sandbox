@@ -6,8 +6,8 @@ import {
 import { streamPower, channelPaths } from '../core/physics/terrain.core.js';
 import { layoutCells } from './houseLayout.js';
 
-export const RIVER_WIDTH_BASE = 0.010;
-export const RIVER_WIDTH_FLOOD = 0.026;
+export const RIVER_WIDTH_BASE = 0.014;
+export const RIVER_WIDTH_FLOOD = 0.030;
 export const HOUSE_CLEAR = 0.075; // 河道中线离民居的最小距离（世界单位）
 
 export function riverSurge({ running = false, erodingPlay = false, erosionDepth = 0 } = {}) {
@@ -55,7 +55,7 @@ export function avoidHouses(points, houses) {
         const d = Math.hypot(out[s][0] - hx, out[s][1] - hy);
         if (d < bd) { bd = d; best = s; }
       }
-      if (best < 0 || bd >= HOUSE_CLEAR) continue;
+      if (best < 0 || bd >= HOUSE_CLEAR - 1e-6) continue;
       const [tx, ty] = tangent(best);
       const side = (out[best][0] - hx) * -ty + (out[best][1] - hy) * tx;
       const sgn = side >= 0 ? 1 : -1;
@@ -68,13 +68,67 @@ export function avoidHouses(points, houses) {
         if (Math.abs(u) >= HOUSE_CLEAR) continue;
         const need = Math.sqrt(HOUSE_CLEAR * HOUSE_CLEAR - u * u);
         const v = dx * nx + dy * ny;
-        if (v >= need) continue;
+        if (v >= need || v <= -need) continue;
         out[s][0] += nx * (need - v);
         out[s][1] += ny * (need - v);
       }
     }
   }
   return out;
+}
+
+// smoothPath：端点不动、中间点按 0.25 / 0.5 / 0.25 加权平均反复迭代，消掉 D8 折角与避让民居留下的硬拐点。
+export function smoothPath(points, passes = 4) {
+  let prev = points.map((p) => [p[0], p[1]]);
+  if (!(passes > 0) || prev.length < 3) return prev;
+  for (let it = 0; it < passes; it++) {
+    const next = prev.map((p) => [p[0], p[1]]);
+    for (let i = 1; i < prev.length - 1; i++) {
+      next[i][0] = 0.25 * prev[i - 1][0] + 0.5 * prev[i][0] + 0.25 * prev[i + 1][0];
+      next[i][1] = 0.25 * prev[i - 1][1] + 0.5 * prev[i][1] + 0.25 * prev[i + 1][1];
+    }
+    prev = next;
+  }
+  return prev;
+}
+// densifyPath：向心 Catmull-Rom 样条在每对控制点之间插入 sub 个子点（首尾端点原样保留）。
+export function densifyPath(points, sub = 3) {
+  const n = points.length;
+  if (n < 2) return points.map((p) => [p[0], p[1]]);
+  const at = (i) => (i < 0 ? [2 * points[0][0] - points[1][0], 2 * points[0][1] - points[1][1]]
+    : i >= n ? [2 * points[n - 1][0] - points[n - 2][0], 2 * points[n - 1][1] - points[n - 2][1]]
+      : points[i]);
+  const mix = (a, b, ta, tb, t) => {
+    const k = (t - ta) / ((tb - ta) || 1e-6);
+    return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+  };
+  const out = [[points[0][0], points[0][1]]];
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+    const d = (a, b) => Math.pow(Math.hypot(b[0] - a[0], b[1] - a[1]), 0.5) || 1e-4;
+    const t0 = 0, t1 = d(p0, p1), t2 = t1 + d(p1, p2), t3 = t2 + d(p2, p3);
+    for (let k = 1; k <= sub; k++) {
+      const t = t1 + ((t2 - t1) * k) / (sub + 1);
+      const a1 = mix(p0, p1, t0, t1, t), a2 = mix(p1, p2, t1, t2, t), a3 = mix(p2, p3, t2, t3, t);
+      const b1 = mix(a1, a2, t0, t2, t), b2 = mix(a2, a3, t1, t3, t);
+      out.push(mix(b1, b2, t1, t2, t));
+    }
+    out.push([points[i + 1][0], points[i + 1][1]]);
+  }
+  return out;
+}
+// 归一化弧长 → 汇水格数：加密后点数变多，按弧长比例在原 cells 之间线性插值取值。
+function arcOf(pts) {
+  const out = [0];
+  for (let i = 1; i < pts.length; i++) out.push(out[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  return out;
+}
+function accByArc(acc, cells, f) {
+  const m = cells.length;
+  if (!m) return 1;
+  const x = Math.max(0, Math.min(1, f)) * (m - 1);
+  const i0 = Math.floor(x), i1 = Math.min(m - 1, i0 + 1);
+  return acc[cells[i0]] + (acc[cells[i1]] - acc[cells[i0]]) * (x - i0);
 }
 
 const VERT = `
@@ -132,7 +186,7 @@ void main(){
   float foamNoise = sin(vUv.y * 90.0 - uTime * (2.0 + uFlow * 2.5) + sin(vUv.x * 24.0)) * 0.5 + 0.5;
   float foam = (1.0 - smoothstep(0.02, 0.16, edgeDist)) * smoothstep(0.35, 0.85, foamNoise) * (0.35 + uFlow * 0.5 + uSurge * 0.35);
   col = mix(col, vec3(0.90, 0.94, 0.96), clamp(foam, 0.0, 0.85));
-  float edge = smoothstep(0.0, 0.08, vUv.x) * (1.0 - smoothstep(0.92, 1.0, vUv.x));
+  float edge = smoothstep(0.0, 0.14, vUv.x) * (1.0 - smoothstep(0.86, 1.0, vUv.x));
   gl_FragColor = vec4(col, (0.80 + uSurge * 0.12) * edge * vFade);
 }
 `;
@@ -180,17 +234,20 @@ export function createRiverOverlay(scene) {
     clearMeshes();
     const grid = sim.grid;
     const sp = streamPower(grid, { threshold: 70 });
-    const paths = channelPaths(grid, sp, { maxPaths: 6, minBranchCells: 4, smooth: 2 });
+    const paths = channelPaths(grid, sp, { maxPaths: 6, minBranchCells: 8, smooth: 4 });
     cachedPaths = paths;
     let maxAcc = 1;
     for (const path of paths) for (const c of path.cells) if (sp.acc[c] > maxAcc) maxAcc = sp.acc[c];
     const houses = layoutCells(grid, sim.houses.map((h) => h.k)).map((p) => [p.vx, p.vy]);
     for (const path of paths) {
       if (!path.points || path.points.length < 2) continue;
-      const pts = avoidHouses(path.points, houses);
+      const base = avoidHouses(path.points, houses);
+      const pts = densifyPath(smoothPath(base, 4), 3);
       const cells = path.cells;
+      const arc = arcOf(pts);
+      const arcEnd = arc[arc.length - 1] || 1;
       const n = pts.length;
-      const taperN = Math.max(3, Math.min(10, Math.round(n * 0.22)));
+      const taperN = Math.max(3, Math.min(40, Math.round(n * 0.22)));
       const pos = new Float32Array(n * 2 * 3);
       const uv = new Float32Array(n * 2 * 2);
       const perp = new Float32Array(n * 2 * 3);
@@ -209,7 +266,7 @@ export function createRiverOverlay(scene) {
         const nx = -ty / len;
         const ny = tx / len;
         const gy = terrain ? terrain.heightAtWorld(p[0], p[1]) : 0;
-        const acc = sp.acc[cells[Math.min(cells.length - 1, s)]];
+        const acc = accByArc(sp.acc, cells, arc[s] / arcEnd);
         const tp = sourceTaper(s, taperN);
         const wf = widthFactor(acc, maxAcc) * (0.15 + 0.85 * tp);
         for (let c = 0; c < 2; c++) {

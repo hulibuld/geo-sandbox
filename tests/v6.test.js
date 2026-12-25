@@ -27,8 +27,9 @@ import { createAmbientTrees } from '../src/scene/ambientTrees.js';
 import { buildHouseGeometries } from '../src/scene/houseBuilder.js';
 import {
   riverSurge, riverWidth, riverMud, RIVER_WIDTH_BASE, RIVER_WIDTH_FLOOD,
-  widthFactor, sourceTaper, avoidHouses, HOUSE_CLEAR,
+  widthFactor, sourceTaper, avoidHouses, HOUSE_CLEAR, smoothPath, densifyPath,
 } from '../src/scene/RiverOverlay.js';
+import { stepSunHour, SUN_HOURS_PER_SEC } from '../src/ui/TimelineBar.jsx';
 import { abLineY } from '../src/scene/PointMarkers.js';
 import { createWindSandLayer } from '../src/scene/WindSandLayer.js';
 import { legendColor, elevRamp } from '../src/core/layerColors.js';
@@ -281,8 +282,8 @@ describe('V6.1 底层与 3D 渲染引擎返工验收', () => {
     expect(RIVER_WIDTH_FLOOD).toBeGreaterThan(RIVER_WIDTH_BASE);
     const widths = [0, 0.25, 0.5, 0.75, 1].map(riverWidth);
     for (let i = 1; i < widths.length; i++) expect(widths[i]).toBeGreaterThan(widths[i - 1]);
-    expect(riverWidth(0)).toBeCloseTo(0.01, 5);
-    expect(riverWidth(1)).toBeCloseTo(0.026, 5);
+    expect(riverWidth(0)).toBeCloseTo(0.014, 5);
+    expect(riverWidth(1)).toBeCloseTo(0.030, 5);
     const s0 = riverSurge({});
     const s1 = riverSurge({ erodingPlay: true, erosionDepth: 4 });
     const s2 = riverSurge({ erodingPlay: true, erosionDepth: 10 });
@@ -1008,5 +1009,75 @@ describe('V6.7 损毁判定、提前评级、搬迁连续操作与侵蚀热力�
     const layers = read('src/scene/SceneLayers.js');
     expect(layers).toMatch(/fillLayerValues\(sim, view\)/);
     expect(layers).toMatch(/heatTick/);
+  });
+});
+
+describe('V6.8 河道曲流平滑与时间轴自动播放验收', () => {
+  it('河道先平滑再向心样条加密：点数 4n-3、端点不动、最大转角显著变小', () => {
+    const zig = [];
+    for (let i = 0; i < 10; i++) zig.push([i * 0.1, (i % 2) * 0.1]);
+    const maxTurn = (pts) => {
+      let mx = 0;
+      for (let i = 2; i < pts.length; i++) {
+        const a = Math.atan2(pts[i - 1][1] - pts[i - 2][1], pts[i - 1][0] - pts[i - 2][0]);
+        const b = Math.atan2(pts[i][1] - pts[i - 1][1], pts[i][0] - pts[i - 1][0]);
+        let d = Math.abs(b - a);
+        if (d > Math.PI) d = Math.PI * 2 - d;
+        if (d > mx) mx = d;
+      }
+      return (mx * 180) / Math.PI;
+    };
+    const ctrl = smoothPath(zig, 4);
+    expect(ctrl.length).toBe(zig.length);
+    expect(ctrl[0]).toEqual(zig[0]);
+    expect(ctrl[ctrl.length - 1]).toEqual(zig[zig.length - 1]);
+    expect(maxTurn(ctrl)).toBeLessThan(maxTurn(zig) * 0.25);
+    const dense = densifyPath(ctrl, 3);
+    expect(dense.length).toBe(zig.length * 4 - 3);
+    expect(dense[0]).toEqual(zig[0]);
+    expect(dense[dense.length - 1]).toEqual(zig[zig.length - 1]);
+    expect(maxTurn(dense)).toBeLessThan(maxTurn(zig) * 0.25);
+    // 净空圈外的远端河段不受避让推挤：只推圆盘内的点，不再把远处同条带上的点拽到民居旁
+    const far = [[-0.2, -0.5], [-0.05, -0.5], [0.05, -0.5], [0.2, -0.5]];
+    expect(avoidHouses(far, [[0, 0]])).toEqual(far);
+    // 已在净空圈上的点不会被第二遍重复推挤（避免绕行后在民居旁折返）
+    const near = [];
+    for (let i = 0; i <= 20; i++) near.push([(i - 10) * 0.02, 0]);
+    const once = avoidHouses(near, [[0, 0]]);
+    expect(maxTurn(once)).toBeLessThan(90);
+    const src = read('src/scene/RiverOverlay.js');
+    expect(src).toMatch(/minBranchCells: 8, smooth: 4/);
+    expect(src).toMatch(/smoothPath\(base, 4\)/);
+    expect(src).toMatch(/densifyPath\(smoothPath\(base, 4\), 3\)/);
+    expect(src).toMatch(/accByArc\(sp\.acc, cells, arc\[s\] \/ arcEnd\)/);
+    expect(src).toMatch(/smoothstep\(0\.0, 0\.14, vUv\.x\)/);
+    expect(src).toMatch(/1\.0 - smoothstep\(0\.86, 1\.0, vUv\.x\)/);
+    expect(RIVER_WIDTH_BASE).toBeCloseTo(0.014, 5);
+    expect(RIVER_WIDTH_FLOOD).toBeCloseTo(0.030, 5);
+  });
+
+  it('时间轴播放：0.8 小时/秒推进、单步 0.1 秒钳制、24:00 回绕 00:00 且拖拽自动暂停', () => {
+    expect(SUN_HOURS_PER_SEC).toBeCloseTo(0.8, 6);
+    expect(stepSunHour(0, 0.1)).toBeCloseTo(0.08, 6);
+    expect(stepSunHour(10, 0.05)).toBeCloseTo(10.04, 6);
+    expect(stepSunHour(10, 5)).toBeCloseTo(10.08, 6);
+    let h = 23.4;
+    h = stepSunHour(h, 0.1);
+    expect(h).toBeCloseTo(23.48, 6);
+    h = stepSunHour(h, 0.1);
+    expect(h).toBeCloseTo(23.56, 6);
+    const wrapped = stepSunHour(23.94, 0.1);
+    expect(wrapped).toBeGreaterThanOrEqual(0);
+    expect(wrapped).toBeLessThan(0.05);
+    const tb = read('src/ui/TimelineBar.jsx');
+    expect(tb).toMatch(/useState\(false\)/);
+    expect(tb).toMatch(/requestAnimationFrame/);
+    expect(tb).toMatch(/cancelAnimationFrame/);
+    expect(tb).toMatch(/onPointerDown=\{\(\) => setPlaying\(false\)\}/);
+    expect(tb).toMatch(/erosion\.play/);
+    expect(tb).toMatch(/<Icon name=\{playing \? 'pause' : 'play'\}/);
+    const css = read('src/styles/overlays.css');
+    expect(css).toMatch(/\.time-play \{/);
+    expect(css).toMatch(/\.time-play\.is-playing/);
   });
 });

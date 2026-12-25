@@ -126,6 +126,17 @@
 }
 .export-menu button:hover { background: var(--panel-2); }
 
+/* 时间轴自动播放/暂停：22px 紧凑方钮，与 .timeline-bar 垂直居中，播放态走主题强调色 */
+.time-play {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 22px; height: 22px; padding: 0; cursor: pointer;
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius);
+  color: var(--ink-2);
+  transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.time-play:hover { border-color: var(--ink-2); color: var(--ink); }
+.time-play.is-playing { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
 .perf-mask {
   position: fixed; inset: 0; z-index: 80; background: rgba(12, 17, 22, 0.56);
   display: flex; align-items: center; justify-content: center; padding: 20px;
